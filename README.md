@@ -5,7 +5,7 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 ![Bereit, laufender Versuch und Ergebnis als Kurve, darunter der laufende Versuch als Tacho, die Zeiten als Tabelle und der Median aus drei Versuchen](docs/screens.png)
 
 > [!NOTE]
-> In Entwicklung: Das erste Release mit der Flash-Seite und die Freischaltung im Racing Club fehlen noch.
+> Im Racing Club ist der Leistungsprüfstand noch nicht freigeschaltet. Messen geht auch ohne.
 
 ## Was du brauchst
 

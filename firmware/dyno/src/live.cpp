@@ -5,7 +5,7 @@
 #include <string.h>
 
 static const char *const NAMES[] = {"", "ready", "rolling", "run"};
-static const char *const SPRINTS[TARGETS] = {"0-50", "0-100", "0-150", "0-200"};
+static const char *const SPRINTS[TARGETS] = {"0-100", "0-150", "0-200"};
 
 static Told stateOf(const Meter &meter, const App &app) {
   if (app.page == Page::Running) return Told::Run;

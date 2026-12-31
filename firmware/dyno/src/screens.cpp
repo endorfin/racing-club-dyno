@@ -200,6 +200,8 @@ static void dot(const Chart &chart, float seconds, float speed, uint32_t color) 
   band->fillSmoothCircle(x, y - top, 3, color);
 }
 
+static const char *const SPRINTS[TARGETS] = {"0–100", "0–150", "0–200"};
+
 struct Figure {
   const char *label;
   float value;
@@ -257,7 +259,6 @@ static void runCurve(const Meter &meter, const Session &session) {
   snprintf(value, sizeof value, "%d", (int)lroundf(meter.speed));
   text(time50, value, 10, 32, WHITE);
   text(label15, "km/h", 16 + widthOf(time50, value), 44, MUTED);
-  static const char *const labels[] = {"0–50", "0–100", "0–150", "0–200"};
   int y = 220;
   // The two newest times, the last one on top.
   int reached = 0;
@@ -266,7 +267,7 @@ static void runCurve(const Meter &meter, const Session &session) {
     char time[12], whole[16];
     snprintf(whole, sizeof whole, "%s s", number(time, sizeof time, now.figures.sprint[i], 2));
     text(value20, whole, width - 8, y, WHITE, RIGHT);
-    text(label13, labels[i], width - 16 - widthOf(value20, whole), y + 1, MUTED, RIGHT);
+    text(label13, SPRINTS[i], width - 16 - widthOf(value20, whole), y + 1, MUTED, RIGHT);
   }
 }
 
@@ -286,20 +287,22 @@ static void resultCurve(const Session &session) {
   area(chart, last);
   if (session.hasBefore) curve(chart, before, GHOST, 1);
   curve(chart, last, WHITE, 1.6f);
-  for (int i : {1, 3}) {
+  for (int i : {TO_100, TO_200}) {
     bool faster = session.hasBefore && better(last.figures.sprint[i], before.figures.sprint[i]);
     dot(chart, last.figures.sprint[i], TARGET[i], faster ? GREEN : WHITE);
   }
   gridNumbers(chart, 10);
-  bool fast = !isnan(last.figures.sprint[3]);
-  Figure list[] = {{"0–50", last.figures.sprint[0], 2},
-                   {"0–100", last.figures.sprint[1], 2},
-                   {fast ? "0–200" : "0–150", last.figures.sprint[fast ? 3 : 2], 2},
+  int longest = isnan(last.figures.sprint[TO_200]) ? TO_150 : TO_200;
+  Figure list[] = {{SPRINTS[TO_100], last.figures.sprint[TO_100], 2},
+                   {SPRINTS[longest], last.figures.sprint[longest], 2},
                    {topLabel(last), last.figures.top, 0}};
-  figures(list, 4, 1);
+  figures(list, 3, 0);
 }
 
 // The table
+
+#define ROWS (TARGETS + 2)
+#define ROW_HEIGHT 42
 
 struct Row {
   const char *label;
@@ -310,18 +313,18 @@ struct Row {
 };
 
 static int rowsOf(const Figures &one, const Figures &two, Row *rows) {
-  static const char *const labels[] = {"0–50 km/h", "0–100 km/h", "0–150 km/h", "0–200 km/h"};
+  static const char *const labels[] = {"0–100 km/h", "0–150 km/h", "0–200 km/h"};
   for (int i = 0; i < TARGETS; i++) rows[i] = {labels[i], "s", 2, one.sprint[i], two.sprint[i]};
-  rows[4] = {"100–200 km/h", "s", 2, one.pull, two.pull};
-  rows[5] = {"Spitze", "km/h", 0, one.top, two.top};
-  return 6;
+  rows[TARGETS] = {"100–200 km/h", "s", 2, one.pull, two.pull};
+  rows[TARGETS + 1] = {"Spitze", "km/h", 0, one.top, two.top};
+  return ROWS;
 }
 
 static void row(int i, const Row &content, const char *note, uint32_t color) {
-  int y = 30 + i * 35, middle = y + 17;
-  if (!visible(y, 35)) return;
-  if (i == 1) box(0, y, width, 34, STRONG);
-  box(0, y + 34, width, 1, LINE);
+  int y = 30 + i * ROW_HEIGHT, middle = y + ROW_HEIGHT / 2;
+  if (!visible(y, ROW_HEIGHT)) return;
+  if (i == TO_100) box(0, y, width, ROW_HEIGHT - 1, STRONG);
+  box(0, y + ROW_HEIGHT - 1, width, 1, LINE);
   char value[12], whole[20];
   number(value, sizeof value, content.value, content.places);
   bool reached = !isnan(content.value);
@@ -333,7 +336,7 @@ static void row(int i, const Row &content, const char *note, uint32_t color) {
 
 static void resultTable(const Session &session) {
   resultHeader(session);
-  Row rows[6];
+  Row rows[ROWS];
   int count = rowsOf(session.last.figures, session.before.figures, rows);
   rows[count - 1].label = topLabel(session.last);
   bool both = session.last.verdict == Verdict::Counts && session.before.verdict == Verdict::Counts;
@@ -358,7 +361,7 @@ static void resultMiddle(const Session &session) {
   header("MEDIAN", count);
   Figures middle, spread;
   sessionMiddle(session, middle, spread);
-  Row rows[6];
+  Row rows[ROWS];
   int all = rowsOf(middle, spread, rows);
   for (int i = 0; i < all; i++) {
     char off[12] = "", note[14] = "";
@@ -417,8 +420,8 @@ static void readyDial(const Session &session, bool notice, bool looking) {
   char attempt[8];
   snprintf(attempt, sizeof attempt, "%d/%d", sessionNext(session), TRIES);
   beside(0, "Versuch", attempt, true);
-  beside(1, "0–100", session.hasLast ? session.last.figures.sprint[1] : NAN, 2);
-  beside(2, "0–200", session.hasLast ? session.last.figures.sprint[3] : NAN, 2);
+  beside(1, SPRINTS[TO_100], session.hasLast ? session.last.figures.sprint[TO_100] : NAN, 2);
+  beside(2, SPRINTS[TO_200], session.hasLast ? session.last.figures.sprint[TO_200] : NAN, 2);
   beside(3, session.hasLast ? topLabel(session.last) : "Spitze", session.hasLast ? last : NAN, 0);
 }
 
@@ -430,8 +433,7 @@ static void runDial(const Meter &meter, const Session &session) {
   dial(meter.speed, last, dialMax(fmaxf(last, meter.result.figures.top)));
   snprintf(whole, sizeof whole, "%s s", number(seconds, sizeof seconds, meterSeconds(meter), 1));
   text(value20, whole, 112, 214, WHITE, CENTER);
-  static const char *const labels[] = {"0–50", "0–100", "0–150", "0–200"};
-  for (int i = 0; i < TARGETS; i++) beside(i, labels[i], meter.result.figures.sprint[i], 2);
+  for (int i = 0; i < TARGETS; i++) beside(i + 1, SPRINTS[i], meter.result.figures.sprint[i], 2);
 }
 
 // Updates

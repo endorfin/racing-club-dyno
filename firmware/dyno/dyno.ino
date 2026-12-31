@@ -52,9 +52,9 @@ static void join() {
 static void report() {
   const Result &result = meter.result;
   const Figures &figures = result.figures;
-  printf("RUN:%s,0-50=%.3f,0-100=%.3f,0-150=%.3f,0-200=%.3f,100-200=%.3f,top=%.1f,seconds=%.1f\r\n",
-         result.verdict == Verdict::Counts ? "counts" : "lifted", figures.sprint[0], figures.sprint[1],
-         figures.sprint[2], figures.sprint[3], figures.pull, figures.top, secondsOf(result));
+  printf("RUN:%s,0-100=%.3f,0-150=%.3f,0-200=%.3f,100-200=%.3f,top=%.1f,seconds=%.1f\r\n",
+         result.verdict == Verdict::Counts ? "counts" : "lifted", figures.sprint[TO_100], figures.sprint[TO_150],
+         figures.sprint[TO_200], figures.pull, figures.top, secondsOf(result));
   printf("PULSES:count=%u,lead=%.3f,glitches=%u,extra=%u,missed=%u,lost=%lu\r\n", meter.count, meter.lead,
          meter.glitches, meter.extra, meter.missed, (unsigned long)pulsesLost());
   printf("SLITS:");

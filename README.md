@@ -59,6 +59,7 @@ Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Ve
 - Die Scheibe steht am Anfang irgendwo zwischen zwei Schlitzen. Den Startmoment rechnet die Firmware deshalb aus den ersten Impulsen zurück. Er liegt höchstens 0,05 Sekunden daneben, bei jedem Versuch desselben Autos fast gleich.
 - Die Schlitze sitzen nie genau gleich weit auseinander. Ihre Abweichungen lernt die Firmware aus jedem Versuch neu.
 - Das Auto pendelt auf der Rolle leicht vor und zurück. Das Ergebnis ist darum über 0,3 Sekunden vor und nach jedem Punkt gemittelt.
+- Eine Zeit bis 50 km/h gibt es nicht: Das Auto springt beim Anfahren sofort auf 40 bis 55 km/h, der Wert wäre Zufall.
 - Eine Leistung in PS berechnet der Prüfstand nicht: Auf der Rolle fehlen Gewicht und Luftwiderstand.
 
 ## Bluetooth
@@ -77,7 +78,7 @@ Der Gerätename ist `Dyno-` und vier Zeichen der MAC-Adresse. Nachrichten haben 
 | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MSG_STATE:<ready\|rolling\|run>`                           | Die Rolle steht, läuft aus oder misst. Damit beginnt eine neue Kurve.                                                                                                   |
 | `MSG_CURVE:<n>,<tempo>,<tempo>,…`                           | Tempo in Zehntel km/h, eins je 0,1 Sekunden; `n` ist die Stelle des ersten                                                                                              |
-| `MSG_RUN:<counts\|lifted>,points=…,top=…,0-50=…,100-200=…` | Der Versuch zählt oder endete zu früh. Dazu Länge der Kurve, Spitze in Zehntel km/h und Zeiten in ms bis 50, 100, 150 und 200 km/h und von 100 bis 200; was nicht erreicht wurde oder nicht mehr hineinpasst, fehlt |
+| `MSG_RUN:<counts\|lifted>,points=…,top=…,0-100=…,100-200=…` | Der Versuch zählt oder endete zu früh. Dazu Länge der Kurve, Spitze in Zehntel km/h und Zeiten in ms bis 100, 150 und 200 km/h und von 100 bis 200; was nicht erreicht wurde oder nicht mehr hineinpasst, fehlt |
 
 Nach `MSG_RUN` kommt die nachgerechnete Kurve noch einmal ganz, dann der nächste Zustand. Reißt die Verbindung während eines Versuchs ab, liefert das nächste `CMD_LIVE:1` seine Kurve von vorn oder das fertige Ergebnis, solange es auf dem Display steht.
 

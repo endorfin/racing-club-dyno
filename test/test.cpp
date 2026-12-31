@@ -99,11 +99,11 @@ static void realRuns(const char *folder) {
     Verdict verdict;
     float sprint[TARGETS], top, seconds;
     int missed;
-  } runs[] = {{"235-kmh", Verdict::Lifted, {1.034f, 2.400f, 4.424f, 6.936f}, 234.4f, 9.7f, 22},
-              {"212-kmh", Verdict::Lifted, {0.839f, 2.329f, 4.218f, 6.794f}, 212.1f, 7.5f, 19},
-              {"267-kmh", Verdict::Counts, {0.944f, 2.428f, 4.339f, 6.915f}, 265.7f, 15.8f, 0},
-              {"315-kmh", Verdict::Counts, {1.060f, 2.522f, 4.434f, 6.940f}, 314.0f, 25.2f, 0},
-              {"288-kmh", Verdict::Counts, {1.038f, 2.518f, 4.462f, 7.027f}, 287.7f, 20.5f, 0}};
+  } runs[] = {{"235-kmh", Verdict::Lifted, {2.400f, 4.424f, 6.936f}, 234.4f, 9.7f, 22},
+              {"212-kmh", Verdict::Lifted, {2.329f, 4.218f, 6.794f}, 212.1f, 7.5f, 19},
+              {"267-kmh", Verdict::Counts, {2.428f, 4.339f, 6.915f}, 265.7f, 15.8f, 0},
+              {"315-kmh", Verdict::Counts, {2.522f, 4.434f, 6.940f}, 314.0f, 25.2f, 0},
+              {"288-kmh", Verdict::Counts, {2.518f, 4.462f, 7.027f}, 287.7f, 20.5f, 0}};
   for (auto &run : runs) {
     auto edges = recorded((std::string(folder) + "/" + run.name + ".txt").c_str());
     CHECK(edges.size() > 3000);
@@ -125,7 +125,7 @@ static void aborted() {
   fresh(drive);
   CHECK(give(meter, drive.edges(speed, 12)));
   CHECK(meter.result.verdict == Verdict::Lifted);
-  CHECK(off(1, speed) < 0.015 && isnan(meter.result.figures.sprint[2]) && isnan(meter.result.figures.pull));
+  CHECK(off(TO_100, speed) < 0.015 && isnan(meter.result.figures.sprint[TO_150]) && isnan(meter.result.figures.pull));
   CHECK(fabs(meter.result.figures.top - speed(4.99)) < 2 && fabs(secondsOf(meter.result) - 5) < 0.2);
   CHECK(meter.motion == Motion::Rest);
   // From ten seconds on lifting is the usual end.
@@ -205,15 +205,15 @@ static void measurement() {
   CHECK(session.number == 3 && session.count == 3 && sessionNext(session) == 1);
   Figures value, spread;
   sessionMiddle(session, value, spread);
-  CHECK(value.sprint[1] == middle.figures.sprint[1] && value.top == middle.figures.top);
-  CHECK(fabsf(spread.sprint[1] - (slow.figures.sprint[1] - quick.figures.sprint[1]) / 2) < 1e-4f);
+  CHECK(value.sprint[TO_100] == middle.figures.sprint[TO_100] && value.top == middle.figures.top);
+  CHECK(fabsf(spread.sprint[TO_100] - (slow.figures.sprint[TO_100] - quick.figures.sprint[TO_100]) / 2) < 1e-4f);
   sessionAdd(session, quick);
   CHECK(session.number == 1 && session.count == 1);
   // Two of three did not get that far.
   session.count = 3;
-  session.tries[0].sprint[3] = session.tries[1].sprint[3] = NAN;
+  session.tries[0].sprint[TO_200] = session.tries[1].sprint[TO_200] = NAN;
   sessionMiddle(session, value, spread);
-  CHECK(isnan(value.sprint[3]) && !isnan(value.sprint[1]));
+  CHECK(isnan(value.sprint[TO_200]) && !isnan(value.sprint[TO_100]));
 }
 
 static void pages() {
@@ -287,7 +287,7 @@ static void demonstration() {
   }
   demoStop();
   CHECK(finished == 3 && session.count == 3);
-  CHECK(fabsf(session.tries[1].sprint[1] + 4.1f * logf(1 - 100 / 262.0f)) < 0.01f);
+  CHECK(fabsf(session.tries[1].sprint[TO_100] + 4.1f * logf(1 - 100 / 262.0f)) < 0.01f);
 }
 
 // The Racing Club at the other end of the connection, which does not get every seventh message.
@@ -409,12 +409,13 @@ static void live() {
       CHECK(app.heard == (from < 0 ? "ready run counts rolling ready" : "run counts rolling ready"));
       if (room == 20) continue;
       CHECK(app.holds("points=" + number(session.last.points)) && app.holds("top=" + number(figures.top * 10)));
-      CHECK(app.holds("0-50=" + number(figures.sprint[0] * 1000)) && app.holds("0-200=" + number(figures.sprint[3] * 1000)));
+      CHECK(app.holds("0-100=" + number(figures.sprint[TO_100] * 1000)));
+      CHECK(app.holds("0-200=" + number(figures.sprint[TO_200] * 1000)));
       CHECK(app.holds("100-200=" + number(figures.pull * 1000)));
     }
   }
-  Listener early = told(lifted(262, 6.35, 3), 9, 244, -0.1, session);
-  CHECK(early.heard == "ready run lifted rolling ready" && early.names("0-50") && !early.names("0-150"));
+  Listener early = told(lifted(262, 6.35, 5), 12, 244, -0.1, session);
+  CHECK(early.heard == "ready run lifted rolling ready" && early.names("0-100") && !early.names("0-150"));
   CHECK(complete(early, session.last));
 }
 

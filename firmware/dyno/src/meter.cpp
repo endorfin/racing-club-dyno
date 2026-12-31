@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-const float TARGET[TARGETS] = {50, 100, 150, 200};
+const float TARGET[TARGETS] = {100, 150, 200};
 
 // The track is 1:50, so a metre per second on the roller is 180 km/h.
 #define KMH 180.0f
@@ -167,7 +167,7 @@ static void follow(Meter &m, int ticks) {
     note(m, timeOf(m, m.next) * TICK + m.lead, speedOf(m, m.next, half));
     m.next += half / HALF_MIN;
   }
-  m.result.figures.pull = m.result.figures.sprint[3] - m.result.figures.sprint[1];
+  m.result.figures.pull = m.result.figures.sprint[TO_200] - m.result.figures.sprint[TO_100];
 }
 
 // Mean time over one whole turn around a pulse. All slits have the same share, so their spacing drops out.

@@ -3,7 +3,6 @@
 
 // Turns the edges of the light barrier into runs: a standing start and full throttle, until it is released.
 
-#define TARGETS 4
 #define CURVE_STEP 0.1f
 #define CURVE_MAX 450
 #define PULSES_MAX 12288
@@ -11,7 +10,10 @@
 #define SLITS_MAX 48
 #define USUAL_GAPS 5
 
-// km/h, the sprints are measured from a standstill to each of them.
+// The sprints are measured from a standstill. There is none to 50 km/h: the cars jump to 40 or 55 at once, so that time
+// would be down to chance.
+enum { TO_100, TO_150, TO_200, TARGETS };
+// km/h
 extern const float TARGET[TARGETS];
 
 struct Gauge {

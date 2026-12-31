@@ -5,12 +5,23 @@ cd "$(dirname "$0")"
 
 # A newer core may move the partitions or the bootloader; boards in the field depend on both.
 CORE=esp32:esp32@3.3.4
-LIBS=("LovyanGFX@1.3.2")
+LIBS=("LovyanGFX@1.3.2" "ArduinoJson@7.4.3")
 APP_MAX=$((0x1e0000))
 
 export ARDUINO_DIRECTORIES_USER="$PWD/.arduino"
 sketch=firmware/dyno
 version=$(cat version.txt)
+
+{
+  printf 'static const char PAGE[] = R"page('
+  cat "$sketch/page.html"
+  printf ')page";\n'
+} >"$sketch/src/page.h"
+{
+  printf 'static const char SIGNING_KEY[] =\n'
+  sed 's/.*/  "&\\n"/' firmware/signing-key.pub.pem
+  printf '  ;\n'
+} >"$sketch/src/signing_key.h"
 
 if ! arduino-cli core list | grep -q "^esp32:esp32 *${CORE#*@} "; then
   arduino-cli core update-index >/dev/null

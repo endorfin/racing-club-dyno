@@ -6,8 +6,13 @@
 #define SHOWN_SPEED 20
 #define RESULT_MS (60 * 1000UL)
 #define MENU_MS (20 * 1000UL)
+#define WIFI_MS (5 * 60 * 1000UL)
 
 static int sheetsOf(const Session &session) { return session.count > 1 && session.number ? 3 : 2; }
+
+static uint32_t staysFor(Page page) {
+  return page == Page::Menu ? MENU_MS : page == Page::Network ? WIFI_MS : RESULT_MS;
+}
 
 bool appFollow(App &app, Meter &meter, Session &session, uint32_t now) {
   if (meterFinished(meter)) {
@@ -22,21 +27,21 @@ bool appFollow(App &app, Meter &meter, Session &session, uint32_t now) {
   }
   if (running) return false;
   if (app.page == Page::Running) app.page = app.before == Page::Result ? Page::Result : Page::Ready;
-  else if (app.page == Page::Result && now - app.touchedAt > RESULT_MS) app.page = Page::Ready;
-  else if (app.page == Page::Menu && now - app.touchedAt > MENU_MS) app.page = Page::Ready;
+  else if (app.page != Page::Ready && now - app.touchedAt > staysFor(app.page)) app.page = Page::Ready;
   return false;
 }
 
-Tile appTap(App &app, const Session &session, int width, int height, int x, int y, uint32_t now) {
+Tile appTap(App &app, const Session &session, int width, int height, int x, int y, bool offered, uint32_t now) {
   app.touchedAt = now;
+  Tile tile = Tile::None;
+  if (app.page == Page::Ready && offered && offerTapped(height, y)) return Tile::Update;
   if (app.page == Page::Result) app.turned = (app.turned + 1) % sheetsOf(session);
-  if (app.page == Page::Menu) {
-    Tile tile = menuTile(width, height, x, y);
-    if (tile == Tile::Close) app.page = Page::Ready;
-    return tile;
-  }
-  if (app.page == Page::Ready) app.page = Page::Menu;
-  return Tile::None;
+  else if (app.page == Page::Ready) app.page = Page::Menu;
+  else if (app.page == Page::Network) app.page = Page::Ready;
+  else if (app.page == Page::Menu) tile = menuTile(width, height, x, y);
+  if (tile == Tile::Close) app.page = Page::Ready;
+  if (tile == Tile::Network) app.page = Page::Network;
+  return tile == Tile::Update && !offered ? Tile::None : tile;
 }
 
 Sheet appSheet(const App &app, const Session &session, Style style) {

@@ -5,7 +5,6 @@
 #include <hal/gpio_ll.h>
 
 #define SENSOR 22
-#define SIGNAL 27
 #define RING 1024
 // Enough for a whole run until the roller rests again.
 #define KEPT 16384
@@ -26,13 +25,10 @@ static uint32_t takenAt;
 static bool any;
 
 // Time and level of an edge in one number.
-static uint32_t kept[KEPT];
-static uint32_t keptCount;
+static uint32_t *kept;
+static uint32_t edgeCount;
 static uint32_t dumped;
 static uint32_t dumpEnd;
-
-#define SIGNAL_MAX 9999
-static int signalLow = SIGNAL_MAX, signalHigh, signalNow;
 
 // The hardware takes the time of the edge, so it does not matter how late this runs. The level comes from the pin:
 // when the barrier flickers, the edge the hardware reports with the time is sometimes the wrong one.
@@ -66,7 +62,6 @@ bool pulsesBegin() {
   if (mcpwm_capture_timer_start(timer) != ESP_OK) return false;
   uint32_t resolution = 0;
   if (mcpwm_capture_timer_get_resolution(timer, &resolution) == ESP_OK && resolution) perMicrosecond = resolution / 1000000;
-  analogSetPinAttenuation(SIGNAL, ADC_11db);
   return true;
 }
 
@@ -88,22 +83,27 @@ bool pulsesTake(uint32_t &at, bool &level) {
   any = true;
   takenAt = now;
   at = lastAt;
-  kept[keptCount++ % KEPT] = at << 1 | level;
+  if (kept) kept[edgeCount % KEPT] = at << 1 | level;
+  edgeCount++;
   return true;
 }
 
 uint32_t pulsesSince() { return any ? micros() - takenAt : UINT32_MAX; }
 
-uint32_t pulsesCount() { return keptCount; }
+uint32_t pulsesCount() { return edgeCount; }
 uint32_t pulsesLost() { return lost; }
 bool pulsesLight() { return digitalRead(SENSOR); }
 
 static uint32_t dumpBefore;
 
 void pulsesDump() {
-  dumpEnd = keptCount;
-  dumped = max(dumped, keptCount > KEPT ? keptCount - KEPT : 0);
-  dumpBefore = kept[dumped % KEPT] >> 1;
+  if (!kept) {
+    kept = (uint32_t *)malloc(KEPT * sizeof *kept);
+    dumped = edgeCount;
+  }
+  dumpEnd = kept ? edgeCount : dumped;
+  dumped = max(dumped, edgeCount > KEPT ? edgeCount - KEPT : 0);
+  if (dumped < dumpEnd) dumpBefore = kept[dumped % KEPT] >> 1;
   printf("EDGES:%lu\r\n", (unsigned long)(dumpEnd - dumped));
   if (dumped == dumpEnd) printf("EDGES:END\r\n");
 }
@@ -116,18 +116,4 @@ void pulsesDumpNext() {
     dumpBefore = at;
   }
   printf(dumped < dumpEnd ? "\r\n" : "\r\nEDGES:END\r\n");
-}
-
-void pulsesWatch() {
-  signalNow = analogReadMilliVolts(SIGNAL);
-  signalLow = min(signalLow, signalNow);
-  signalHigh = max(signalHigh, signalNow);
-}
-
-void pulsesSignal(int &now, int &low, int &high) {
-  now = signalNow;
-  low = signalLow;
-  high = signalHigh;
-  signalLow = SIGNAL_MAX;
-  signalHigh = 0;
 }

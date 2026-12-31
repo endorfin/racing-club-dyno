@@ -76,6 +76,8 @@ void meterBegin(Meter &meter, const Gauge &gauge);
 void meterEdge(Meter &meter, uint32_t at, bool level);
 // Belongs into every turn of the loop, with the microseconds since the last edge.
 void meterIdle(Meter &meter, uint32_t since);
+// Pulses are getting lost, so the next run needs a rest first.
+void meterPause(Meter &meter);
 // True once per run, when its result is complete.
 bool meterFinished(Meter &meter);
 // Seconds since the start of the run.

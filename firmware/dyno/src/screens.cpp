@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "fonts.h"
+#include "lgfx/utility/lgfx_qrcode.h"
 #include "logo.h"
 
 // VLW holds eight bits per pixel, fonts.h four: the glyphs are unpacked as the font reads them.
@@ -60,6 +61,7 @@ constexpr auto LEFT = lgfx::middle_left, CENTER = lgfx::middle_center, RIGHT = l
 
 #define TILE_GAP 6
 #define MENU_FOOT 24
+#define NOTICE 26
 #define FIGURES_TOP 188
 #define FIGURES_HEIGHT 46
 
@@ -80,6 +82,10 @@ void screensBegin() {
 
 static bool visible(int y, int h) { return y < top + BAND && y + h > top; }
 
+static bool isOnline(const Wifi &wifi) { return wifi.ip[0]; }
+// For a moment it is in the WLAN and still has its own one open.
+static bool isSetupOpen(const Wifi &wifi) { return !isOnline(wifi) && wifi.setupName[0]; }
+
 static void text(Font &font, const char *content, int x, int y, uint32_t color, lgfx::textdatum_t datum = LEFT) {
   if (!visible(y - 36, 72)) return;
   band->setFont(&font.font);
@@ -91,6 +97,19 @@ static void text(Font &font, const char *content, int x, int y, uint32_t color, 
 static int widthOf(Font &font, const char *content) {
   band->setFont(&font.font);
   return band->textWidth(content);
+}
+
+static void fitted(Font &font, const char *content, int x, int y, int space, uint32_t color,
+                   lgfx::textdatum_t datum = LEFT) {
+  char part[40];
+  snprintf(part, sizeof part - 3, "%s", content);
+  int length = strlen(part);
+  while (length > 0 && widthOf(font, part) > space) {
+    do length--;
+    while (length > 0 && ((part[length] & 0xC0) == 0x80 || part[length - 1] == ' '));
+    strcpy(part + length, "...");
+  }
+  text(font, part, x, y, color, datum);
 }
 
 static void box(int x, int y, int w, int h, uint32_t color) { band->fillRect(x, y - top, w, h, color); }
@@ -207,21 +226,21 @@ static bool better(float value, float before) { return !isnan(value) && !isnan(b
 // Whoever lifts too early has not found out how fast the car can go.
 static const char *topLabel(const Result &result) { return result.verdict == Verdict::Counts ? "Spitze" : "Erreicht"; }
 
-static void readyCurve(const Session &session) {
+static void readyCurve(const Session &session, bool notice) {
   const Result &last = session.last;
   bool any = session.hasLast;
   char attempt[16];
   tryOf(attempt, sizeof attempt, sessionNext(session));
   text(name20, "Bereit", 8, 16, WHITE);
   text(info18, attempt, width - 8, 16, WHITE, RIGHT);
-  Chart chart = chartOf(38, 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
+  Chart chart = chartOf(38, notice ? 162 : 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
   grid(chart);
   gridNumbers(chart, -9);
   if (any) {
     text(label13, "Letzter Versuch", 8, 40, MUTED);
     curve(chart, last, GHOST, 1);
   }
-  text(label22, "Gib Vollgas", width * 2 / 3, 205, WHITE, CENTER);
+  text(label22, "Gib Vollgas", width * 2 / 3, chart.y + chart.h - 27, WHITE, CENTER);
 }
 
 static void runCurve(const Meter &meter, const Session &session) {
@@ -390,11 +409,11 @@ static void beside(int i, const char *label, float value, int places) {
   beside(i, label, number(content, sizeof content, value, places), !isnan(value));
 }
 
-static void readyDial(const Session &session) {
+static void readyDial(const Session &session, bool notice) {
   float last = session.hasLast ? session.last.figures.top : 0;
   text(label15, "Bereit", 8, 14, WHITE);
   dial(0, last, dialMax(last));
-  text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
+  if (!notice) text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
   char attempt[8];
   snprintf(attempt, sizeof attempt, "%d/%d", sessionNext(session), TRIES);
   beside(0, "Versuch", attempt, true);
@@ -415,16 +434,40 @@ static void runDial(const Meter &meter, const Session &session) {
   for (int i = 0; i < TARGETS; i++) beside(i, labels[i], meter.result.figures.sprint[i], 2);
 }
 
+// Updates
+
+// A finger does not always meet the bar.
+bool offerTapped(int height, int y) { return y >= height - NOTICE - 10; }
+
+static void offerText(const Offer &offer, int middle, uint32_t color) {
+  char content[40];
+  snprintf(content, sizeof content, offer.missed ? "Update fehlgeschlagen. Nochmal?" : "Update %s installieren",
+           offer.version);
+  text(label15, content, width / 2, middle, color, CENTER);
+}
+
+static void drawNotice(const Offer &offer) {
+  box(0, height - NOTICE, width, NOTICE, YELLOW);
+  offerText(offer, height - NOTICE / 2, INK);
+}
+
+static void drawUpdate(int progress) {
+  char content[8];
+  snprintf(content, sizeof content, "%d %%", progress);
+  text(label22, "Update", width / 2, height / 2 - 24, TEXT, CENTER);
+  text(time34, content, width / 2, height / 2 + 16, WHITE, CENTER);
+}
+
 // The menu
 
-static int tileWidth(int all) { return (all - 3 * TILE_GAP) / 2; }
+static int tileWidth(int all) { return (all - 4 * TILE_GAP) / 3; }
 static int tileHeight(int all) { return (all - MENU_FOOT - 3 * TILE_GAP) / 2; }
 
 Tile menuTile(int width, int height, int x, int y) {
-  if (y >= height - MENU_FOOT) return Tile::None;
-  bool right = x >= width / 2, below = y >= (height - MENU_FOOT) / 2;
-  if (below) return right ? Tile::Close : Tile::Turn;
-  return right ? Tile::Brightness : Tile::Style;
+  if (y >= height - MENU_FOOT) return Tile::Update;
+  int column = x * 3 / width;
+  if (y >= (height - MENU_FOOT) / 2) return column == 2 ? Tile::Close : Tile::Network;
+  return column == 0 ? Tile::Style : column == 1 ? Tile::Brightness : Tile::Turn;
 }
 
 static void turnIcon(int x, int y) {
@@ -433,33 +476,128 @@ static void turnIcon(int x, int y) {
   band->fillTriangle(x + 2, y - 19, x + 18, y - 17, x + 12, y - 3, WHITE);
 }
 
-static void closeIcon(int x, int y) {
-  line(x - 11, y - 11, x + 11, y + 11, 2.5f, INK);
-  line(x + 11, y - 11, x - 11, y + 11, 2.5f, INK);
+static void closeIcon(int x, int y, int r, float thick, uint32_t color) {
+  line(x - r, y - r, x + r, y + r, thick, color);
+  line(x + r, y - r, x - r, y + r, thick, color);
+}
+
+static void curveIcon(int x, int y) {
+  box(x - 18, y - 16, 3, 34, WHITE);
+  box(x - 18, y + 15, 36, 3, WHITE);
+  band->fillArc(x + 16, y + 9 - top, 26, 22, 180, 270, WHITE);
+}
+
+static void dialIcon(int x, int y) {
+  band->fillArc(x, y + 3 - top, 19, 15, 150, 390, WHITE);
+  line(x, y + 4, x + 7, y - 4, 1.8f, WHITE);
+}
+
+static void wifiIcon(int x, int y, uint32_t color) {
+  for (int r : {9, 17, 25}) band->fillArc(x, y + 12 - top, r, r - 4, 225, 315, color);
+  band->fillSmoothCircle(x, y + 11 - top, 2, color);
 }
 
 static void drawMenu(const View &view) {
-  int w = tileWidth(width), h = tileHeight(height);
+  int w = tileWidth(width), h = tileHeight(height), wide = 2 * w + TILE_GAP;
   char brightness[8];
-  snprintf(brightness, sizeof brightness, "%d %%", view.menu.brightness);
-  static const char *const labels[] = {"Darstellung", "Helligkeit", "Ausrichtung", "Fertig"};
-  for (int i = 0; i < 4; i++) {
-    int x = TILE_GAP + i % 2 * (w + TILE_GAP), y = TILE_GAP + i / 2 * (h + TILE_GAP);
-    if (!visible(y, h)) continue;
-    bool close = i == 3;
-    int middle = x + w / 2, sign = y + h / 2 - 10;
-    band->fillRoundRect(x, y - top, w, h, 6, close ? WHITE : TILE);
-    text(label15, labels[i], middle, y + h - 18, close ? INK : MUTED, CENTER);
-    if (i == 0) text(time34, view.style == Style::Curve ? "Kurve" : "Tacho", middle, sign, WHITE, CENTER);
-    if (i == 1) text(time34, brightness, middle, sign, WHITE, CENTER);
-    if (i == 2) turnIcon(middle, sign);
-    if (close) closeIcon(middle, sign);
+  snprintf(brightness, sizeof brightness, "%d %%", view.brightness);
+  if (visible(TILE_GAP, h)) {
+    static const char *const labels[] = {"Darstellung", "Helligkeit", "Ausrichtung"};
+    int sign = TILE_GAP + h / 2 - 12;
+    for (int i = 0; i < 3; i++) {
+      int x = TILE_GAP + i * (w + TILE_GAP), middle = x + w / 2;
+      band->fillRoundRect(x, TILE_GAP - top, w, h, 6, TILE);
+      text(label13, labels[i], middle, TILE_GAP + h - 18, MUTED, CENTER);
+      if (i == 0) view.style == Style::Curve ? curveIcon(middle, sign) : dialIcon(middle, sign);
+      if (i == 1) text(label22, brightness, middle, sign, WHITE, CENTER);
+      if (i == 2) turnIcon(middle, sign);
+    }
+  }
+  int y = 2 * TILE_GAP + h;
+  if (visible(y, h)) {
+    bool online = isOnline(view.wifi), joining = !online && !isSetupOpen(view.wifi);
+    int left = TILE_GAP + wide / 2, right = 2 * TILE_GAP + wide + w / 2, sign = y + h / 2 - 12, label = y + h - 18;
+    band->fillRoundRect(TILE_GAP, y - top, wide, h, 6, TILE);
+    wifiIcon(left, sign, online ? WHITE : GHOST);
+    text(label13, online ? view.wifi.ip : joining ? "Verbinde" : "WLAN einrichten", left, label,
+         online || joining ? MUTED : WHITE, CENTER);
+    band->fillRoundRect(2 * TILE_GAP + wide, y - top, w, h, 6, WHITE);
+    closeIcon(right, sign, 11, 2.5f, INK);
+    text(label13, "Fertig", right, label, INK, CENTER);
   }
   int foot = height - MENU_FOOT / 2 - 1;
-  char roller[24], size[12];
-  snprintf(roller, sizeof roller, "Rolle %s mm", number(size, sizeof size, view.meter->gauge.roller, 1));
-  text(label15, view.menu.version, TILE_GAP + 2, foot, MUTED);
-  text(label15, roller, width - TILE_GAP - 2, foot, MUTED, RIGHT);
+  if (view.offer.version[0]) offerText(view.offer, foot, YELLOW);
+  else text(label15, view.version, width / 2, foot, MUTED, CENTER);
+}
+
+// The WLAN
+
+#define QR_SIZE 165
+// Enough for 78 letters.
+#define QR_VERSION_MAX 4
+#define QR_CELLS_MAX (17 + 4 * QR_VERSION_MAX)
+
+static void drawCode(const char *content, int x, int y) {
+  static char shown[80];
+  static uint8_t modules[(QR_CELLS_MAX * QR_CELLS_MAX + 7) / 8];
+  static QRCode code;
+  if (!visible(y, QR_SIZE)) return;
+  if (strcmp(shown, content) != 0) {
+    snprintf(shown, sizeof shown, "%s", content);
+    int version = 1;
+    while (version < QR_VERSION_MAX && lgfx_qrcode_initText(&code, modules, version, ECC_LOW, shown) != 0) version++;
+  }
+  int cell = QR_SIZE / (code.size + 3), edge = (QR_SIZE - code.size * cell) / 2;
+  band->fillRoundRect(x, y - top, QR_SIZE, QR_SIZE, 6, WHITE);
+  for (int row = 0; row < code.size; row++) {
+    for (int column = 0; column < code.size; column++) {
+      if (!lgfx_qrcode_getModule(&code, column, row)) continue;
+      box(x + edge + column * cell, y + edge + row * cell, cell, cell, BLACK);
+    }
+  }
+}
+
+static void checkIcon(int x, int y) {
+  line(x - 16, y, x - 5, y + 13, 3.2f, GREEN);
+  line(x - 5, y + 13, x + 18, y - 13, 3.2f, GREEN);
+}
+
+// An iPhone that has scanned the code joins the WLAN, but does not open the page by itself.
+static void drawGuest(const Wifi &wifi) {
+  checkIcon(width / 2, 74);
+  text(name20, "Handy verbunden", width / 2, 118, WHITE, CENTER);
+  text(label15, "Öffne jetzt den Browser", width / 2, 150, MUTED, CENTER);
+  text(label22, wifi.setupAddress, width / 2, 182, WHITE, CENTER);
+}
+
+static void drawNetwork(const Wifi &wifi) {
+  bool online = isOnline(wifi), open = isSetupOpen(wifi);
+  header(open ? "WLAN EINRICHTEN" : "WLAN", "");
+  closeIcon(width - 17, 14, 6, 1.8f, WHITE);
+  if (open && wifi.guest) return drawGuest(wifi);
+  if (!online && !open) {
+    text(label15, "Verbinde mit", width / 2, 118, MUTED, CENTER);
+    fitted(name20, wifi.ssid, width / 2, 144, width - 16, WHITE, CENTER);
+    return;
+  }
+  char content[80];
+  if (online) snprintf(content, sizeof content, "http://%s", wifi.ip);
+  else snprintf(content, sizeof content, "WIFI:T:WPA;S:%s;P:%s;;", wifi.setupName, wifi.setupPassword);
+  drawCode(content, 8, 39);
+  text(label15, "Mit dem Handy scannen", 8, 222, TEXT);
+  int x = 8 + QR_SIZE + 12, space = width - 8 - x;
+  text(label13, "WLAN", x, 50, MUTED);
+  fitted(online ? label15 : label13, online ? wifi.ssid : wifi.setupName, x, 69, space, WHITE);
+  if (open) {
+    text(label13, "Kennwort", x, 100, MUTED);
+    text(label15, wifi.setupPassword, x, 119, WHITE);
+  }
+  text(label13, "Adresse", x, open ? 150 : 100, MUTED);
+  text(label15, open ? wifi.setupAddress : wifi.ip, x, open ? 169 : 119, WHITE);
+  if (open && wifi.ssid[0]) {
+    fitted(label13, wifi.ssid, x, 191, space, YELLOW);
+    text(label13, "antwortet nicht", x, 207, YELLOW);
+  }
 }
 
 // Four bits per pixel, white on black, straight out of the flash.
@@ -481,10 +619,13 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
   width = view.width;
   height = view.height;
   into.fillScreen(BLACK);
-  bool curved = view.style == Style::Curve;
+  if (view.offer.progress >= 0) return drawUpdate(view.offer.progress);
+  bool curved = view.style == Style::Curve, notice = view.offer.version[0];
   switch (view.page) {
     case Page::Ready:
-      return curved ? readyCurve(*view.session) : readyDial(*view.session);
+      curved ? readyCurve(*view.session, notice) : readyDial(*view.session, notice);
+      if (notice) drawNotice(view.offer);
+      return;
     case Page::Running:
       return curved ? runCurve(*view.meter, *view.session) : runDial(*view.meter, *view.session);
     case Page::Result:
@@ -493,5 +634,7 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
       return resultMiddle(*view.session);
     case Page::Menu:
       return drawMenu(view);
+    case Page::Network:
+      return drawNetwork(view.wifi);
   }
 }

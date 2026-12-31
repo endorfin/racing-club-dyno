@@ -173,6 +173,11 @@ static void noRun() {
     finished += meterFinished(meter);
   }
   CHECK(finished == 1);
+  // After an update that did not work the car may still be on the throttle.
+  fresh(drive);
+  meterPause(meter);
+  CHECK(!give(meter, drive.edges(car(256, 3), 20)));
+  CHECK(meter.motion == Motion::Rest && give(meter, drive.edges(car(256, 3), 20)));
 }
 
 static Result resultOf(double top, double tau, double seconds = 34, double phase = 0.4) {
@@ -218,19 +223,28 @@ static void pages() {
   fresh(drive);
   auto edges = drive.edges(car(262, 3), 20);
   CHECK(!appFollow(app, meter, session, 0) && app.page == Page::Ready);
-  CHECK(appTap(app, session, 320, 240, 10, 10, 1000) == Tile::None && app.page == Page::Menu);
-  CHECK(appTap(app, session, 320, 240, 10, 10, 2000) == Tile::Style && app.page == Page::Menu);
-  CHECK(appTap(app, session, 320, 240, 300, 10, 2000) == Tile::Brightness);
-  CHECK(appTap(app, session, 320, 240, 10, 200, 2000) == Tile::Turn);
-  CHECK(appTap(app, session, 320, 240, 10, 230, 2000) == Tile::None && app.page == Page::Menu);
+  auto tap = [&](int x, int y, uint32_t now) { return appTap(app, session, 320, 240, x, y, false, now); };
+  CHECK(tap(10, 230, 1000) == Tile::None && app.page == Page::Menu);
+  CHECK(tap(10, 10, 2000) == Tile::Style && tap(160, 10, 2000) == Tile::Brightness);
+  CHECK(tap(310, 10, 2000) == Tile::Turn && tap(160, 230, 2000) == Tile::None);
+  CHECK(appTap(app, session, 320, 240, 160, 230, true, 2000) == Tile::Update && app.page == Page::Menu);
   appFollow(app, meter, session, 23000);
   CHECK(app.page == Page::Ready);
-  appTap(app, session, 320, 240, 10, 10, 30000);
+  tap(10, 10, 30000);
+  CHECK(tap(310, 200, 30000) == Tile::Close && app.page == Page::Ready);
+  // Setting up the WLAN with a phone takes longer than a look at the menu.
+  tap(10, 10, 30000);
+  CHECK(tap(160, 200, 30000) == Tile::Network && app.page == Page::Network);
+  appFollow(app, meter, session, 200000);
+  CHECK(app.page == Page::Network);
+  CHECK(tap(160, 200, 200000) == Tile::None && app.page == Page::Ready);
+  CHECK(appTap(app, session, 320, 240, 10, 230, true, 200000) == Tile::Update && app.page == Page::Ready);
+  CHECK(appTap(app, session, 320, 240, 10, 200, true, 200000) == Tile::None && app.page == Page::Menu);
   // A run closes the menu and shows its result.
   bool finished = false, shown = false;
   for (auto &edge : edges) {
     meterEdge(meter, edge.at, edge.level);
-    finished |= appFollow(app, meter, session, 31000);
+    finished |= appFollow(app, meter, session, 210000);
     shown |= app.page == Page::Running;
   }
   CHECK(shown && finished && app.page == Page::Result && session.number == 1);
@@ -240,21 +254,21 @@ static void pages() {
   shown = false;
   for (auto &edge : drive.edges([](double t) { return t < 0.4 ? 35 : 0; }, 1)) {
     meterEdge(meter, edge.at, edge.level);
-    CHECK(!appFollow(app, meter, session, 31500));
+    CHECK(!appFollow(app, meter, session, 210500));
     shown |= app.page == Page::Running;
   }
   CHECK(shown);
   meterIdle(meter, 600000);
-  CHECK(!appFollow(app, meter, session, 31600) && app.page == Page::Result && session.count == 1);
-  appTap(app, session, 320, 240, 10, 10, 32000);
+  CHECK(!appFollow(app, meter, session, 210600) && app.page == Page::Result && session.count == 1);
+  tap(10, 10, 211000);
   CHECK(appSheet(app, session, Style::Curve) == Sheet::Table && appSheet(app, session, Style::Dial) == Sheet::Curve);
-  appTap(app, session, 320, 240, 10, 10, 33000);
+  tap(10, 10, 212000);
   CHECK(appSheet(app, session, Style::Curve) == Sheet::Curve);
   sessionAdd(session, session.last);
-  appTap(app, session, 320, 240, 10, 10, 34000);
-  appTap(app, session, 320, 240, 10, 10, 35000);
+  tap(10, 10, 213000);
+  tap(10, 10, 214000);
   CHECK(appSheet(app, session, Style::Curve) == Sheet::Middle && appSheet(app, session, Style::Dial) == Sheet::Middle);
-  appFollow(app, meter, session, 96000);
+  appFollow(app, meter, session, 275000);
   CHECK(app.page == Page::Ready);
 }
 
@@ -303,8 +317,12 @@ static size_t stackOf(Part part) {
   return size - untouched;
 }
 
-static void shoot(const char *out, const char *name, Page page, Sheet sheet, Style style, const Session &session) {
-  View view = {320, 240, page, sheet, style, &meter, &session, {80, "Version 0.1.0"}};
+static View viewOf(Page page, Sheet sheet, Style style, const Session &session) {
+  return {320, 240, page, sheet, style, &meter, &session, 80, "Version 0.2.0",
+          {"Rennbahn", "192.168.178.57", "", "", ""}, {"", false, -1}};
+}
+
+static void shoot(const char *out, const char *name, const View &view) {
   lgfx::LGFX_Sprite band;
   band.setColorDepth(16);
   band.createSprite(view.width, BAND);
@@ -335,6 +353,32 @@ static void running(double top, double tau, double seconds) {
   give(meter, drive.edges(car(top, tau), seconds), false);
 }
 
+static void network(const char *out, const Session &session) {
+  const Wifi alone = {"", "", "Pruefstand-365C", "40718263", "192.168.4.1"}, joining = {"Rennbahn", "", "", "", ""};
+  const Wifi lost = {"Ein ziemlich langer Name im WLAN", "", "Pruefstand-365C", "40718263", "192.168.4.1"};
+  auto with = [&](const char *name, Page page, Style style, const Wifi &wifi, const Offer &offer) {
+    View view = viewOf(page, Sheet::Curve, style, session);
+    view.wifi = wifi;
+    view.offer = offer;
+    shoot(out, name, view);
+  };
+  const Wifi online = {"Rennbahn", "192.168.178.57", "", "", ""};
+  const Wifi guest = {"", "", "Pruefstand-365C", "40718263", "192.168.4.1", true};
+  const Offer none = {"", false, -1}, offer = {"0.3.0", false, -1}, missed = {"0.3.0", true, -1};
+  with("a-offer-curve", Page::Ready, Style::Curve, online, offer);
+  with("a-offer-dial", Page::Ready, Style::Dial, online, offer);
+  with("a-offer-missed", Page::Ready, Style::Curve, online, missed);
+  with("a-offer-progress", Page::Ready, Style::Curve, online, {"0.3.0", false, 42});
+  with("b-menu-offer", Page::Menu, Style::Curve, online, offer);
+  with("b-menu-alone", Page::Menu, Style::Dial, alone, none);
+  with("b-menu-joining", Page::Menu, Style::Dial, joining, none);
+  with("c-wifi-alone", Page::Network, Style::Curve, alone, none);
+  with("c-wifi-guest", Page::Network, Style::Curve, guest, none);
+  with("c-wifi-joining", Page::Network, Style::Curve, joining, none);
+  with("c-wifi-lost", Page::Network, Style::Curve, lost, none);
+  with("c-wifi-online", Page::Network, Style::Curve, online, none);
+}
+
 static void screens(const char *out) {
   static Session none, first, second, third, early, quick;
   Result slow = resultOf(255, 6.75), fast = resultOf(262, 6.35), middle = resultOf(258, 6.5), rapid = resultOf(345, 3, 20);
@@ -356,9 +400,9 @@ static void screens(const char *out) {
   auto both = [&](const char *name, Page page, Sheet sheet, const Session &session) {
     char path[60];
     snprintf(path, sizeof path, "%s-curve", name);
-    shoot(out, path, page, sheet, Style::Curve, session);
+    shoot(out, path, viewOf(page, sheet, Style::Curve, session));
     snprintf(path, sizeof path, "%s-dial", name);
-    shoot(out, path, page, sheet, Style::Dial, session);
+    shoot(out, path, viewOf(page, sheet, Style::Dial, session));
   };
   both("1-ready-first", Page::Ready, Sheet::Curve, none);
   both("2-ready", Page::Ready, Sheet::Curve, first);
@@ -368,16 +412,17 @@ static void screens(const char *out) {
   both("4-run", Page::Running, Sheet::Curve, first);
   running(345, 3, 9);
   both("5-run-quick", Page::Running, Sheet::Curve, first);
-  shoot(out, "6-result-a", Page::Result, Sheet::Curve, Style::Curve, first);
-  shoot(out, "6-result-b", Page::Result, Sheet::Curve, Style::Curve, second);
-  shoot(out, "7-table-a", Page::Result, Sheet::Table, Style::Dial, first);
-  shoot(out, "7-table-b", Page::Result, Sheet::Table, Style::Dial, second);
-  shoot(out, "7-table-c", Page::Result, Sheet::Table, Style::Dial, third);
-  shoot(out, "8-early-a", Page::Result, Sheet::Curve, Style::Curve, early);
-  shoot(out, "8-early-b", Page::Result, Sheet::Table, Style::Curve, early);
-  shoot(out, "8-middle", Page::Result, Sheet::Middle, Style::Curve, third);
-  shoot(out, "8-quick", Page::Result, Sheet::Curve, Style::Curve, quick);
+  shoot(out, "6-result-a", viewOf(Page::Result, Sheet::Curve, Style::Curve, first));
+  shoot(out, "6-result-b", viewOf(Page::Result, Sheet::Curve, Style::Curve, second));
+  shoot(out, "7-table-a", viewOf(Page::Result, Sheet::Table, Style::Dial, first));
+  shoot(out, "7-table-b", viewOf(Page::Result, Sheet::Table, Style::Dial, second));
+  shoot(out, "7-table-c", viewOf(Page::Result, Sheet::Table, Style::Dial, third));
+  shoot(out, "8-early-a", viewOf(Page::Result, Sheet::Curve, Style::Curve, early));
+  shoot(out, "8-early-b", viewOf(Page::Result, Sheet::Table, Style::Curve, early));
+  shoot(out, "8-middle", viewOf(Page::Result, Sheet::Middle, Style::Curve, third));
+  shoot(out, "8-quick", viewOf(Page::Result, Sheet::Curve, Style::Curve, quick));
   both("9-menu", Page::Menu, Sheet::Curve, none);
+  network(out, first);
 }
 
 int main(int count, char **arguments) {

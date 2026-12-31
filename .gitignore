@@ -1,5 +1,7 @@
 build/
 dist/
 .arduino/
+firmware/dyno/src/page.h
+firmware/dyno/src/signing_key.h
 .DS_Store
 __pycache__/

@@ -5,9 +5,23 @@
 
 #define BAND 20
 
-struct Menu {
-  int brightness;
+// Texts are empty where there is nothing to tell.
+struct Wifi {
+  const char *ssid;
+  const char *ip;
+  const char *setupName;
+  const char *setupPassword;
+  const char *setupAddress;
+  // A phone has joined the setup WLAN.
+  bool guest;
+};
+
+struct Offer {
   const char *version;
+  // The last attempt to install it did not work.
+  bool missed;
+  // Percent, negative while it is not being installed.
+  int progress;
 };
 
 struct View {
@@ -18,7 +32,10 @@ struct View {
   Style style;
   const Meter *meter;
   const Session *session;
-  Menu menu;
+  int brightness;
+  const char *version;
+  Wifi wifi;
+  Offer offer;
 };
 
 void screensBegin();
@@ -27,3 +44,4 @@ void screensDraw(lgfx::LGFX_Sprite &band, int top, const View &view);
 void screensLogo(lgfx::LGFX_Sprite &band, int top, int width, int height);
 // The tile of the menu at this place.
 Tile menuTile(int width, int height, int x, int y);
+bool offerTapped(int height, int y);

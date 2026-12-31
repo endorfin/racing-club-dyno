@@ -7,21 +7,25 @@
 void settingsLoad(Settings &settings) {
   Preferences store;
   store.begin(NAMESPACE, false);
+  settings.ssid = store.getString("wifi_ssid", "");
+  settings.password = store.getString("wifi_password", "");
   settings.turned = store.getBool("turned", false);
-  settings.brightness = constrain(store.getUChar("brightness", 80), 10, 100);
+  settings.brightness = constrain(store.getUChar("brightness", 80), BRIGHTNESS_MIN, BRIGHTNESS_MAX);
   uint8_t panel = store.getUChar("panel", 0);
   settings.panel = panel <= 2 ? (PanelChoice)panel : PanelChoice::Detect;
   settings.mirrored = store.getBool("mirrored", false);
   settings.inverted = store.getBool("inverted", false);
   settings.style = store.getUChar("style", 0) ? Style::Dial : Style::Curve;
-  settings.gauge.roller = constrain(store.getFloat("roller", 19), 5.0f, 100.0f);
-  settings.gauge.slits = constrain(store.getUChar("slits", 12), 2, SLITS_MAX);
+  settings.gauge.roller = constrain(store.getFloat("roller", 19), (float)ROLLER_MIN, (float)ROLLER_MAX);
+  settings.gauge.slits = constrain(store.getUChar("slits", 12), SLITS_MIN, SLITS_MAX);
   store.end();
 }
 
 void settingsSave(const Settings &settings) {
   Preferences store;
   store.begin(NAMESPACE, false);
+  store.putString("wifi_ssid", settings.ssid);
+  store.putString("wifi_password", settings.password);
   store.putBool("turned", settings.turned);
   store.putUChar("brightness", settings.brightness);
   store.putUChar("panel", (uint8_t)settings.panel);

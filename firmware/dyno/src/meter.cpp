@@ -317,6 +317,8 @@ void meterIdle(Meter &m, uint32_t since) {
   m.motion = Motion::Rest;
 }
 
+void meterPause(Meter &m) { m.motion = Motion::Rolling; }
+
 bool meterFinished(Meter &m) {
   bool finished = m.finished;
   m.finished = false;

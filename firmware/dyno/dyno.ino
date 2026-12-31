@@ -1,9 +1,11 @@
 #include <Arduino.h>
 
 #include "src/app.h"
+#include "src/bluetooth.h"
 #include "src/demo.h"
 #include "src/device.h"
 #include "src/display.h"
+#include "src/live.h"
 #include "src/network.h"
 #include "src/pulses.h"
 #include "src/settings.h"
@@ -17,6 +19,7 @@
 #endif
 
 #define HOSTNAME "Dyno"
+#define PROTOCOL "1"
 #define SERIAL_MAX 400
 // A barrier that flickers without end must not hold up the loop.
 #define EDGES_MAX 2000
@@ -28,6 +31,8 @@ static Settings settings;
 static Meter meter;
 static Session session;
 static App app;
+static Live live;
+static bool bluetoothPaused;
 static uint32_t frameAt;
 static uint32_t frameTook;
 // Survives the restart after a new WLAN was saved, to show then how the page is reached there.
@@ -62,12 +67,12 @@ static void report() {
 static void feed() {
   uint32_t at;
   bool level;
-  bool demo = demoRunning(), updating = updateBusy();
+  bool demo = demoRunning(), updating = updateNeedsMemory();
   for (int i = 0; i < EDGES_MAX && pulsesTake(at, level); i++) {
     if (!demo && !updating) meterEdge(meter, at, level);
   }
   if (demo) demoFeed(meter, micros());
-  // Pulses get lost while the flash is written.
+  // The memory for the gaps is gone then, and pulses get lost while the flash is written.
   else if (updating) meterPause(meter);
   else meterIdle(meter, pulsesSince());
 }
@@ -119,18 +124,44 @@ static void restartMeter() {
   app = {};
 }
 
-static bool carryOut(const char *line) {
+static void answer(const char *text, bool bluetooth) {
+  if (bluetooth) bluetoothSend(text);
+  else printf("%s\r\n", text);
+}
+
+static void answerConfig(bool bluetooth) {
+  char gauge[40];
+  snprintf(gauge, sizeof gauge, "MSG_GET_GAUGE:%.2f,%u", settings.gauge.roller, settings.gauge.slits);
+  answer("MSG_GET_VERSION:" VERSION, bluetooth);
+  answer("MSG_GET_PROTOCOL:" PROTOCOL, bluetooth);
+  answer(gauge, bluetooth);
+  answer("MSG_GET_CONFIG:OK", bluetooth);
+}
+
+// What the Racing Club may ask for as well.
+static bool carryOut(const char *line, bool bluetooth) {
   if (strcmp(line, "CMD_GET_VERSION") == 0) {
-    printf("MSG_GET_VERSION:" VERSION "\r\n");
+    answer("MSG_GET_VERSION:" VERSION, bluetooth);
+  } else if (strcmp(line, "CMD_GET_CONFIG") == 0) {
+    answerConfig(bluetooth);
+  } else if (strcmp(line, "CMD_LIVE:1") == 0) {
+    liveStart(live, app);
+  } else if (strcmp(line, "CMD_LIVE:0") == 0) {
+    live = {};
   } else if (strcmp(line, "CMD_DEMO") == 0) {
     restartMeter();
     demoStart(micros());
   } else if (strcmp(line, "CMD_CLEAR") == 0) {
     demoStop();
     restartMeter();
-  } else if (strcmp(line, "CMD_EDGES") == 0) {
-    pulsesDump();
-  } else if (strcmp(line, "CMD_SENSOR") == 0) {
+  } else {
+    return false;
+  }
+  return true;
+}
+
+static bool carryOutWired(const char *line) {
+  if (strcmp(line, "CMD_SENSOR") == 0) {
     printf("MSG_SENSOR:light=%d,edges=%lu,glitches=%u,lost=%lu,frame=%lu\r\n", pulsesLight(),
            (unsigned long)pulsesCount(), meter.glitches, (unsigned long)pulsesLost(), (unsigned long)frameTook);
   } else if (strcmp(line, "CMD_MEMORY") == 0) {
@@ -141,6 +172,8 @@ static bool carryOut(const char *line) {
   } else if (const char *value = after(line, "CMD_STYLE:")) {
     settings.style = strcmp(value, "dial") == 0 ? Style::Dial : Style::Curve;
     settingsSave(settings);
+  } else if (const char *value = after(line, "CMD_EDGES:")) {
+    pulsesTell(*value == '1');
   } else if (const char *value = after(line, "CMD_TAP:")) {
     tap(atoi(value), strchr(value, ',') ? atoi(strchr(value, ',') + 1) : 0);
   } else {
@@ -162,7 +195,35 @@ static void takeSerial() {
     bool whole = length < sizeof line;
     line[whole ? length : 0] = 0;
     length = 0;
-    if (line[0] && !networkCommand(line)) printf(carryOut(line) ? "OK\r\n" : "unknown command\r\n");
+    if (!line[0] || networkCommand(line)) continue;
+    printf(carryOut(line, false) || carryOutWired(line) ? "OK\r\n" : "unknown command\r\n");
+  }
+}
+
+static void takeBluetooth() {
+  char command[COMMAND_MAX + 1];
+  while (bluetoothTake(command)) carryOut(command, true);
+}
+
+static void tellRacingClub() {
+  if (!bluetoothConnected()) liveLost(live);
+  char text[MESSAGE_MAX + 1];
+  size_t room = bluetoothRoom();
+  Live next = live;
+  while (liveNext(next, meter, app, session, text, room) && bluetoothSend(text)) live = next;
+}
+
+// A secure connection does not fit into the memory next to Bluetooth.
+static void followUpdate() {
+  if (updateNeedsMemory() == bluetoothPaused) return;
+  bluetoothPaused = !bluetoothPaused;
+  if (bluetoothPaused) {
+    bluetoothStop();
+    meterRelease(meter);
+    updateGiveMemory();
+  } else {
+    if (!meterReserve(meter)) restart();
+    bluetoothStart();
   }
 }
 
@@ -240,6 +301,7 @@ void setup() {
   printf("sensor: %s, roller %.1f mm, %u slits\r\n", pulsesBegin() ? "ready" : "not available", settings.gauge.roller,
          settings.gauge.slits);
   deviceBegin();
+  bluetoothStart();
   networkBegin(settings.ssid, settings.password, HOSTNAME, saveNetwork);
   webBegin(VERSION);
   updateBegin(VERSION);
@@ -247,26 +309,31 @@ void setup() {
 
 void loop() {
   takeSerial();
+  takeBluetooth();
   feed();
-  pulsesDumpNext();
-  if (appFollow(app, meter, session, millis())) report();
+  if (appFollow(app, meter, session, millis())) {
+    report();
+    liveResult(live);
+  }
+  tellRacingClub();
   followTouch();
   bool driving = meter.motion == Motion::Run;
   deviceBusy(driving);
   // Saving or looking for a WLAN takes so long that pulses would get lost.
   if (!driving) {
     takeActions();
-    networkLoop(deviceWatched());
+    networkLoop(deviceWatched(), !bluetoothConnected() || app.page == Page::Network);
     publish();
   }
-  updateLoop(driving, !driving && app.page == Page::Ready && !demoRunning());
+  updateLoop(driving, !driving && app.page == Page::Ready && !demoRunning() && !bluetoothConnected());
+  followUpdate();
   if (millis() > LOGO_MS && millis() - frameAt >= FRAME_MS) {
     frameAt = millis();
     View view = {0, 0, app.page, appSheet(app, session, settings.style), settings.style, &meter, &session,
                  settings.brightness, "Version " VERSION,
                  {settings.ssid.c_str(), networkIp(), networkSetupName(), networkSetupPassword(), SETUP_ADDRESS,
                   networkGuest()},
-                 {updateOffer(), updateMissed(), updateBusy() ? updateProgress() : -1}};
+                 {updateOffer(), updateMissed(), updateBusy() ? updateProgress() : -1, updateLooking()}};
     displayRender(view);
     frameTook = millis() - frameAt;
   }

@@ -6,7 +6,12 @@ void updateBegin(const char *version);
 void updateLoop(bool driving, bool idle);
 void updateInstall();
 bool updateBusy();
-// The newer version that can be installed, empty without one.
+// Asks for the memory of Bluetooth; updateGiveMemory() says that it is free.
+bool updateNeedsMemory();
+void updateGiveMemory();
+// Looks for a newer version right now.
+bool updateLooking();
+// The newer version that can be installed, empty without one and while it looks for the next.
 const char *updateOffer();
 // The last attempt to install it since the start did not work.
 bool updateMissed();

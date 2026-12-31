@@ -18,7 +18,7 @@ find "$lib/lgfx/Fonts" "$lib/lgfx/utility" "$lib/lgfx/v1" \( -name '*.c' -o -nam
   xargs -0 -P 6 -I{} bash -c 'compile "$1"' _ {}
 find "$lib/lgfx/v1/platforms/sdl" -name '*.cpp' -print0 | xargs -0 -P 6 -I{} bash -c 'compile "$1"' _ {}
 src=firmware/dyno/src
-c++ -std=c++17 $flags -w test/test.cpp "$src"/{meter,session,app,screens,demo}.cpp "$out"/objects/*.o $(sdl2-config --libs) -o "$out/test"
+c++ -std=c++17 $flags -w test/test.cpp "$src"/{meter,session,app,screens,demo,live}.cpp "$out"/objects/*.o $(sdl2-config --libs) -o "$out/test"
 rm -f "$out"/screens/*
 "$out/test" "$out/screens"
 uv run --no-project --quiet --with pillow tools/sheet.py "$out/screens" build/screens.png

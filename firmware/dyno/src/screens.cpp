@@ -226,12 +226,12 @@ static bool better(float value, float before) { return !isnan(value) && !isnan(b
 // Whoever lifts too early has not found out how fast the car can go.
 static const char *topLabel(const Result &result) { return result.verdict == Verdict::Counts ? "Spitze" : "Erreicht"; }
 
-static void readyCurve(const Session &session, bool notice) {
+static void readyCurve(const Session &session, bool notice, bool looking) {
   const Result &last = session.last;
   bool any = session.hasLast;
   char attempt[16];
   tryOf(attempt, sizeof attempt, sessionNext(session));
-  text(name20, "Bereit", 8, 16, WHITE);
+  text(name20, looking ? "Gleich bereit" : "Bereit", 8, 16, looking ? MUTED : WHITE);
   text(info18, attempt, width - 8, 16, WHITE, RIGHT);
   Chart chart = chartOf(38, notice ? 162 : 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
   grid(chart);
@@ -240,7 +240,7 @@ static void readyCurve(const Session &session, bool notice) {
     text(label13, "Letzter Versuch", 8, 40, MUTED);
     curve(chart, last, GHOST, 1);
   }
-  text(label22, "Gib Vollgas", width * 2 / 3, chart.y + chart.h - 27, WHITE, CENTER);
+  if (!looking) text(label22, "Gib Vollgas", width * 2 / 3, chart.y + chart.h - 27, WHITE, CENTER);
 }
 
 static void runCurve(const Meter &meter, const Session &session) {
@@ -409,9 +409,9 @@ static void beside(int i, const char *label, float value, int places) {
   beside(i, label, number(content, sizeof content, value, places), !isnan(value));
 }
 
-static void readyDial(const Session &session, bool notice) {
+static void readyDial(const Session &session, bool notice, bool looking) {
   float last = session.hasLast ? session.last.figures.top : 0;
-  text(label15, "Bereit", 8, 14, WHITE);
+  text(label15, looking ? "Gleich bereit" : "Bereit", 8, 14, looking ? MUTED : WHITE);
   dial(0, last, dialMax(last));
   if (!notice) text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
   char attempt[8];
@@ -447,8 +447,10 @@ static void offerText(const Offer &offer, int middle, uint32_t color) {
 }
 
 static void drawNotice(const Offer &offer) {
-  box(0, height - NOTICE, width, NOTICE, YELLOW);
-  offerText(offer, height - NOTICE / 2, INK);
+  int middle = height - NOTICE / 2;
+  box(0, height - NOTICE, width, NOTICE, offer.looking ? TILE : YELLOW);
+  if (offer.looking) text(label15, "Sucht nach Updates", width / 2, middle, TEXT, CENTER);
+  else offerText(offer, middle, INK);
 }
 
 static void drawUpdate(int progress) {
@@ -515,7 +517,7 @@ static void drawMenu(const View &view) {
   }
   int y = 2 * TILE_GAP + h;
   if (visible(y, h)) {
-    bool online = isOnline(view.wifi), joining = !online && !isSetupOpen(view.wifi);
+    bool online = isOnline(view.wifi), joining = !online && !isSetupOpen(view.wifi) && view.wifi.ssid[0];
     int left = TILE_GAP + wide / 2, right = 2 * TILE_GAP + wide + w / 2, sign = y + h / 2 - 12, label = y + h - 18;
     band->fillRoundRect(TILE_GAP, y - top, wide, h, 6, TILE);
     wifiIcon(left, sign, online ? WHITE : GHOST);
@@ -619,12 +621,13 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
   width = view.width;
   height = view.height;
   into.fillScreen(BLACK);
-  if (view.offer.progress >= 0) return drawUpdate(view.offer.progress);
-  bool curved = view.style == Style::Curve, notice = view.offer.version[0];
+  const Offer &offer = view.offer;
+  if (offer.progress >= 0) return drawUpdate(offer.progress);
+  bool curved = view.style == Style::Curve, notice = offer.looking || offer.version[0];
   switch (view.page) {
     case Page::Ready:
-      curved ? readyCurve(*view.session, notice) : readyDial(*view.session, notice);
-      if (notice) drawNotice(view.offer);
+      curved ? readyCurve(*view.session, notice, offer.looking) : readyDial(*view.session, notice, offer.looking);
+      if (notice) drawNotice(offer);
       return;
     case Page::Running:
       return curved ? runCurve(*view.meter, *view.session) : runDial(*view.meter, *view.session);

@@ -6,9 +6,7 @@
 
 #define SENSOR 22
 #define RING 1024
-// Enough for a whole run until the roller rests again.
-#define KEPT 16384
-#define DUMP_LINE 24
+#define LINE_EDGES 24
 
 static mcpwm_cap_timer_handle_t timer;
 static mcpwm_cap_channel_handle_t channel;
@@ -24,11 +22,13 @@ static uint32_t lastAt;
 static uint32_t takenAt;
 static bool any;
 
-// Time and level of an edge in one number.
-static uint32_t *kept;
 static uint32_t edgeCount;
-static uint32_t dumped;
-static uint32_t dumpEnd;
+
+static bool telling;
+static uint32_t toldAt;
+static int toldCount;
+static char line[LINE_EDGES * 12 + 1];
+static size_t lineLength;
 
 // The hardware takes the time of the edge, so it does not matter how late this runs. The level comes from the pin:
 // when the barrier flickers, the edge the hardware reports with the time is sometimes the wrong one.
@@ -65,6 +65,19 @@ bool pulsesBegin() {
   return true;
 }
 
+static void endLine() {
+  if (toldCount) printf("EDGES:%s\r\n", line);
+  toldCount = lineLength = 0;
+}
+
+static void tell(uint32_t at, bool level) {
+  if (!toldAt) toldAt = at;
+  lineLength += snprintf(line + lineLength, sizeof line - lineLength, "%s%lu%c", toldCount ? " " : "",
+                         (unsigned long)(at - toldAt), level ? '+' : '-');
+  toldAt = at;
+  if (++toldCount == LINE_EDGES) endLine();
+}
+
 bool pulsesTake(uint32_t &at, bool &level) {
   if (tail == head) return false;
   uint32_t stamp = stamps[tail];
@@ -83,8 +96,8 @@ bool pulsesTake(uint32_t &at, bool &level) {
   any = true;
   takenAt = now;
   at = lastAt;
-  if (kept) kept[edgeCount % KEPT] = at << 1 | level;
   edgeCount++;
+  if (telling) tell(at, level);
   return true;
 }
 
@@ -94,26 +107,8 @@ uint32_t pulsesCount() { return edgeCount; }
 uint32_t pulsesLost() { return lost; }
 bool pulsesLight() { return digitalRead(SENSOR); }
 
-static uint32_t dumpBefore;
-
-void pulsesDump() {
-  if (!kept) {
-    kept = (uint32_t *)malloc(KEPT * sizeof *kept);
-    dumped = edgeCount;
-  }
-  dumpEnd = kept ? edgeCount : dumped;
-  dumped = max(dumped, edgeCount > KEPT ? edgeCount - KEPT : 0);
-  if (dumped < dumpEnd) dumpBefore = kept[dumped % KEPT] >> 1;
-  printf("EDGES:%lu\r\n", (unsigned long)(dumpEnd - dumped));
-  if (dumped == dumpEnd) printf("EDGES:END\r\n");
-}
-
-void pulsesDumpNext() {
-  if (dumped >= dumpEnd) return;
-  for (int i = 0; i < DUMP_LINE && dumped < dumpEnd; i++, dumped++) {
-    uint32_t edge = kept[dumped % KEPT], at = edge >> 1;
-    printf("%s%lu%c", i ? " " : "", (unsigned long)((at - dumpBefore) & 0x7FFFFFFF), edge & 1 ? '+' : '-');
-    dumpBefore = at;
-  }
-  printf(dumped < dumpEnd ? "\r\n" : "\r\nEDGES:END\r\n");
+void pulsesTell(bool on) {
+  endLine();
+  toldAt = 0;
+  telling = on;
 }

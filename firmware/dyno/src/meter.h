@@ -68,10 +68,14 @@ struct Meter {
   uint16_t rawCount;
   uint16_t rawGaps[USUAL_GAPS];
   uint32_t anchors[PULSES_MAX / ANCHOR];
-  uint16_t gaps[PULSES_MAX];
+  uint16_t *gaps;
 };
 
+// Has to be zero before the first call, later ones keep the memory for the gaps.
 void meterBegin(Meter &meter, const Gauge &gauge);
+// The gaps take 24 KB. Without them the meter ignores every pulse.
+bool meterReserve(Meter &meter);
+void meterRelease(Meter &meter);
 // An edge at this time in microseconds, `level` is what the barrier shows after it.
 void meterEdge(Meter &meter, uint32_t at, bool level);
 // Belongs into every turn of the loop, with the microseconds since the last edge.

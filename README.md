@@ -5,7 +5,7 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 ![Bereit, laufender Versuch und Ergebnis als Kurve, darunter der laufende Versuch als Tacho, die Zeiten als Tabelle und der Median aus drei Versuchen](docs/screens.png)
 
 > [!NOTE]
-> In Entwicklung: Das erste Release mit der Flash-Seite und die Übertragung in den Racing Club fehlen noch.
+> In Entwicklung: Das erste Release mit der Flash-Seite und die Freischaltung im Racing Club fehlen noch.
 
 ## Was du brauchst
 
@@ -38,6 +38,10 @@ Die Rolle muss frei laufen: Schubs sie ohne Auto mit dem Finger an, sie sollte n
 
 Ein Tipp auf das Ergebnis wechselt zwischen Kurve, Tabelle und Median. Im Startbildschirm öffnet ein Tipp das Menü mit Darstellung (Kurve oder Tacho), Helligkeit, Ausrichtung und WLAN.
 
+## Im Racing Club
+
+In der Garage öffnest du beim Auto das Menü und darin „Leistungsprüfstand“. „Messung starten“ verbindet den Prüfstand per Bluetooth; Kurve und Tacho laufen live mit, danach speicherst du die Messung beim Auto. Das geht mit Chrome oder Edge, auf iPhone und iPad mit der App Bluefy.
+
 ## WLAN und Updates
 
 Messen geht ohne WLAN. Es ist für die Seite des Prüfstands und für Updates da.
@@ -47,7 +51,7 @@ Messen geht ohne WLAN. Es ist für die Seite des Prüfstands und für Updates da
 
 Auf der Seite stellst du auch Durchmesser und Schlitze deiner Rolle ein. Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“. Das WLAN trägst du dann über die Flash-Seite ein.
 
-Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Gibt es eine, steht unten im Startbildschirm ein gelber Knopf zum Installieren. Das dauert etwa eine Minute, solange misst er nicht.
+Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Das dauert ein paar Sekunden; solange unten „Sucht nach Updates“ steht, misst er nicht. Gibt es eine neue Version, steht dort ein gelber Knopf zum Installieren. Das dauert etwa eine Minute, auch dabei misst er nicht.
 
 ## So wird gemessen
 
@@ -56,6 +60,32 @@ Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Ve
 - Die Schlitze sitzen nie genau gleich weit auseinander. Ihre Abweichungen lernt die Firmware aus jedem Versuch neu.
 - Das Auto pendelt auf der Rolle leicht vor und zurück. Das Ergebnis ist darum über 0,3 Sekunden vor und nach jedem Punkt gemittelt.
 - Eine Leistung in PS berechnet der Prüfstand nicht: Auf der Rolle fehlen Gewicht und Luftwiderstand.
+
+## Bluetooth
+
+Der Gerätename ist `Dyno-` und vier Zeichen der MAC-Adresse. Nachrichten haben höchstens 244 Byte, Kommandos 64. Der Prüfstand nimmt eine Verbindung an; solange sie besteht, finden andere Geräte ihn nicht.
+
+|                  | UUID                                   |
+| ---------------- | -------------------------------------- |
+| Service          | `6E400001-B5A3-F393-E0A9-E50E24DCCA9C` |
+| RX (Write)       | `6E400002-B5A3-F393-E0A9-E50E24DCCA9C` |
+| TX (Read/Notify) | `6E400003-B5A3-F393-E0A9-E50E24DCCA9C` |
+
+`CMD_LIVE:1` schaltet die Übertragung ein, `CMD_LIVE:0` oder das Ende der Verbindung wieder aus. Solange sie läuft, schickt der Prüfstand von selbst (Protokoll 1):
+
+| Nachricht                                                   | Bedeutung                                                                                                                                                               |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MSG_STATE:<ready\|rolling\|run>`                           | Die Rolle steht, läuft aus oder misst. Damit beginnt eine neue Kurve.                                                                                                   |
+| `MSG_CURVE:<n>,<tempo>,<tempo>,…`                           | Tempo in Zehntel km/h, eins je 0,1 Sekunden; `n` ist die Stelle des ersten                                                                                              |
+| `MSG_RUN:<counts\|lifted>,points=…,top=…,0-50=…,100-200=…` | Der Versuch zählt oder endete zu früh. Dazu Länge der Kurve, Spitze in Zehntel km/h und Zeiten in ms bis 50, 100, 150 und 200 km/h und von 100 bis 200; was nicht erreicht wurde oder nicht mehr hineinpasst, fehlt |
+
+Nach `MSG_RUN` kommt die nachgerechnete Kurve noch einmal ganz, dann der nächste Zustand. Reißt die Verbindung während eines Versuchs ab, liefert das nächste `CMD_LIVE:1` seine Kurve von vorn oder das fertige Ergebnis, solange es auf dem Display steht.
+
+| Kommando                | Antwort oder Wirkung                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `CMD_GET_VERSION`       | `MSG_GET_VERSION:<version>`                                                                           |
+| `CMD_GET_CONFIG`        | Version, `MSG_GET_PROTOCOL:1`, `MSG_GET_GAUGE:<durchmesser in mm>,<schlitze>`, dann `MSG_GET_CONFIG:OK` |
+| `CMD_DEMO`, `CMD_CLEAR` | Versuche ohne Auto, bis `CMD_CLEAR` sie beendet und alle Versuche verwirft                            |
 
 ## Entwickeln
 
@@ -75,13 +105,14 @@ Nach jedem Versuch schreibt das Board Zeiten, Impulse und Kurve auf die serielle
 
 | Kommando                             | Wirkung                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `CMD_DEMO`                           | drei Versuche ohne Auto                                                                                                              |
+| `CMD_DEMO`                           | Versuche ohne Auto, bis `CMD_CLEAR` kommt                                                                                            |
 | `CMD_CLEAR`                          | Versuche verwerfen                                                                                                                   |
-| `CMD_EDGES`                          | jede Flanke der Lichtschranke seit dem letzten Aufruf, der erste startet nur die Aufzeichnung; so liegen echte Läufe in `test/runs/` |
+| `CMD_EDGES:<1\|0>`                   | jede Flanke mitschreiben: Mikrosekunden seit der letzten und der neue Zustand; so entstanden die Läufe in `test/runs/`               |
 | `CMD_SENSOR`                         | Zustand der Lichtschranke                                                                                                            |
 | `CMD_STYLE:<curve\|dial>`            | Darstellung                                                                                                                          |
 | `CMD_TAP:<x>,<y>`                    | Tipp auf das Display                                                                                                                 |
-| `CMD_GET_VERSION`, `CMD_MEMORY`      | Version, freier Speicher                                                                                                             |
+| `CMD_MEMORY`                         | freier Speicher                                                                                                                      |
+| `CMD_GET_VERSION`, `CMD_GET_CONFIG`  | wie über Bluetooth                                                                                                                   |
 | `SCAN`                               | WLANs in der Nähe                                                                                                                    |
 | `CONFIG {"ssid":"…","password":"…"}` | WLAN ausprobieren und speichern, wenn die Verbindung klappt                                                                          |
 
@@ -92,15 +123,16 @@ Nach jedem Versuch schreibt das Board Zeiten, Impulse und Kurve auf die serielle
 | `src/session.*`                                           | Versuche, Median und Streuung                           |
 | `src/app.*`, `src/screens.*`                              | Seiten und Bildschirme                                  |
 | `src/display.*`, `src/touch.*`                            | Displaychip, Zeichnen in Streifen, Tippen               |
+| `src/bluetooth.*`, `src/live.*`                           | Verbindung zum Racing Club und was er live bekommt      |
 | `src/network.*`, `src/web.*`, `src/device.*`, `page.html` | WLAN und Seite des Prüfstands                           |
 | `src/update.*`                                            | signierte Updates mit Rückfall auf die alte Version     |
 | `src/fonts.h`                                             | erzeugt von `tools/assets.py`                           |
 | `site/`                                                   | Flash-Seite, lokal mit `python3 firmware/serve-site.py` |
 
-Während eines Versuchs nimmt die Geräteseite nichts an, WLAN und Updates warten: Schreiben in den Flash und die Suche nach WLANs kosten Impulse.
+Während eines Versuchs nimmt die Geräteseite nichts an, WLAN und Updates warten: Schreiben in den Flash und die Suche nach WLANs kosten Impulse. Neben Bluetooth reicht der Speicher nicht für eine sichere Verbindung: Für die Suche nach Updates schaltet der Prüfstand Bluetooth für ein paar Sekunden ab und misst so lange nicht. Er sucht nur, wenn GitHub erreichbar und der Racing Club nicht verbunden ist. Das Einrichtungs-WLAN nimmt Bluetooth die Antenne weg und öffnet sich dann nur, wenn am Gerät jemand die WLAN-Seite aufruft.
 
 `partitions.csv`, die Dateinamen im Release und der Signierschlüssel sind nach dem ersten Release endgültig. Der Schlüssel liegt nur unter `~/.config/racing-club-dyno/signing-key.pem`. **Geht er verloren, muss jeder Prüfstand für ein Update ans USB-Kabel.** Eine Kopie gehört in den Passwortmanager.
 
 ## Herkunft
 
-Display, Touch, Netzwerk, Geräteseite, Updates und Bauskripte stammen aus dem [Renndisplay](https://github.com/endorfin/racing-club-race-display) und stehen wie dort unter der [MIT-Lizenz](LICENSE).
+Display, Touch, Bluetooth, Netzwerk, Geräteseite, Updates und Bauskripte stammen aus dem [Renndisplay](https://github.com/endorfin/racing-club-race-display) und stehen wie dort unter der [MIT-Lizenz](LICENSE).

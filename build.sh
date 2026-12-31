@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 # A newer core may move the partitions or the bootloader; boards in the field depend on both.
 CORE=esp32:esp32@3.3.4
-LIBS=("LovyanGFX@1.3.2" "ArduinoJson@7.4.3")
+LIBS=("LovyanGFX@1.3.2" "NimBLE-Arduino@2.5.2" "ArduinoJson@7.4.3")
 APP_MAX=$((0x1e0000))
 
 export ARDUINO_DIRECTORIES_USER="$PWD/.arduino"
@@ -30,9 +30,11 @@ fi
 for lib in "${LIBS[@]}"; do
   grep -qs "^version=${lib#*@}" ".arduino/libraries/${lib%@*}/library.properties" || arduino-cli lib install "$lib" >/dev/null
 done
+nimble="-DCONFIG_BT_NIMBLE_MAX_CONNECTIONS=1 -DCONFIG_BT_NIMBLE_MAX_BONDS=1 -DCONFIG_BT_NIMBLE_ROLE_CENTRAL_DISABLED -DCONFIG_BT_NIMBLE_ROLE_OBSERVER_DISABLED"
 arduino-cli compile \
   --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs \
-  --build-property "compiler.cpp.extra_flags=-DVERSION=\"$version\"" \
+  --build-property "compiler.cpp.extra_flags=-DVERSION=\"$version\" $nimble" \
+  --build-property "compiler.c.extra_flags=$nimble" \
   --build-path build/firmware \
   "$sketch"
 

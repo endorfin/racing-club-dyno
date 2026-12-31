@@ -10,7 +10,8 @@
 #include "network.h"
 #include "signing_key.h"
 
-#define RELEASES "https://github.com/endorfin/racing-club-dyno/releases"
+#define HOST "github.com"
+#define RELEASES "https://" HOST "/endorfin/racing-club-dyno/releases"
 // Boards in the field ask for these names; renaming one strands them.
 #define APP_FILE "dyno.bin"
 #define SIGNATURE_FILE "dyno.sig"
@@ -23,6 +24,7 @@
 #define SOON_MS (30 * 1000)
 #define RETRY_MS (60 * 60 * 1000)
 #define BUSY_MS (60 * 1000)
+#define SMALL_FILE_MS 6000
 #define TRIES 3
 
 enum State { IDLE, LOADING, RESTARTING, FAILED };
@@ -35,6 +37,8 @@ static volatile int progress;
 static volatile State state;
 static bool trial;
 static volatile bool quiet = true;
+static volatile bool looking;
+static volatile bool ready;
 
 // The bootloader keeps a new version on probation until updateLoop() accepts it.
 extern "C" bool verifyRollbackLater() { return true; }
@@ -79,6 +83,7 @@ static esp_err_t collect(esp_http_client_event_t *event) {
 static bool fetch(const char *url, Small &into) {
   into.length = 0;
   esp_http_client_config_t request = requestTo(url);
+  request.timeout_ms = SMALL_FILE_MS;
   request.event_handler = collect;
   request.user_data = &into;
   esp_http_client_handle_t client = esp_http_client_init(&request);
@@ -183,7 +188,21 @@ static void remember(const char *version) {
   store.end();
 }
 
+static void waitForMemory() {
+  for (int i = 0; i < 50 && !ready; i++) vTaskDelay(pdMS_TO_TICKS(100));
+}
+
+static bool lookAlone() {
+  ready = false;
+  looking = true;
+  waitForMemory();
+  bool looked = look();
+  looking = false;
+  return looked;
+}
+
 static void install() {
+  waitForMemory();
   // The version on offer may be a day old by now.
   look();
   if (!available[0]) {
@@ -223,7 +242,13 @@ static void work(void *unused) {
     } else if (!quiet) {
       wait = BUSY_MS;
     } else {
-      misses = look() ? 0 : misses + 1;
+      // Nothing is measured during a search, so it only begins where it can succeed. Asking for that takes a while.
+      bool reached = networkReaches(HOST);
+      if (reached && !quiet) {
+        wait = BUSY_MS;
+        continue;
+      }
+      misses = reached && lookAlone() ? 0 : misses + 1;
       wait = !misses ? LOOK_MS : misses < TRIES ? SOON_MS : RETRY_MS;
     }
   }
@@ -278,14 +303,18 @@ void updateLoop(bool driving, bool idle) {
 void updateInstall() {
   if (!available[0] || updateBusy()) return;
   progress = 0;
+  ready = false;
   state = LOADING;
   xTaskNotifyGive(worker);
 }
 
-const char *updateOffer() { return state == IDLE || updateMissed() ? available : ""; }
+bool updateLooking() { return looking; }
+const char *updateOffer() { return !looking && (state == IDLE || updateMissed()) ? available : ""; }
 bool updateMissed() { return state == FAILED && strcmp(available, abandoned) != 0; }
 int updateProgress() { return progress; }
 bool updateBusy() { return state == LOADING || state == RESTARTING; }
+bool updateNeedsMemory() { return looking || updateBusy(); }
+void updateGiveMemory() { ready = true; }
 
 void updateDescribe(JsonObject status) {
   static const char *const names[] = {"offered", "loading", "restarting", "failed"};

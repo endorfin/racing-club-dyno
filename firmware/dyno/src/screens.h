@@ -22,6 +22,8 @@ struct Offer {
   bool missed;
   // Percent, negative while it is not being installed.
   int progress;
+  // Looks for a newer version, nothing is measured meanwhile.
+  bool looking;
 };
 
 struct View {

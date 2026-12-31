@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 const float TARGET[TARGETS] = {50, 100, 150, 200};
@@ -264,7 +265,7 @@ static float usualGap(const Meter &m) {
 }
 
 static void pulse(Meter &m, uint32_t at) {
-  if (m.motion == Motion::Rolling) return;
+  if (m.motion == Motion::Rolling || !m.gaps) return;
   if (m.motion == Motion::Rest) return startRun(m, at);
   uint32_t time = (at - m.firstAt) / TICK_US;
   float gap = time - m.lastTime, usual = usualGap(m);
@@ -295,9 +296,23 @@ static void commit(Meter &m) {
 }
 
 void meterBegin(Meter &m, const Gauge &gauge) {
+  uint16_t *gaps = m.gaps;
   memset(&m, 0, sizeof m);
   m.gauge = gauge;
+  m.gaps = gaps;
   clear(m.result);
+  meterReserve(m);
+}
+
+bool meterReserve(Meter &m) {
+  if (!m.gaps) m.gaps = (uint16_t *)malloc(PULSES_MAX * sizeof *m.gaps);
+  return m.gaps;
+}
+
+void meterRelease(Meter &m) {
+  meterPause(m);
+  free(m.gaps);
+  m.gaps = nullptr;
 }
 
 void meterEdge(Meter &m, uint32_t at, bool level) {

@@ -93,7 +93,8 @@ inline bool give(Meter &meter, const std::vector<Drive::Edge> &edges, bool rest 
   return finished;
 }
 
-// Edges as the board prints them with CMD_EDGES: the time since the last one, then what the barrier shows.
+// Edges as the board prints them after CMD_EDGES:1, without the EDGES: in front: the time since the last one, then what
+// the barrier shows.
 inline std::vector<Drive::Edge> recorded(const char *path) {
   std::vector<Drive::Edge> edges;
   FILE *file = fopen(path, "r");

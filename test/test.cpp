@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../firmware/dyno/src/demo.h"
+#include "../firmware/dyno/src/live.h"
 #include "../firmware/dyno/src/screens.h"
 #include "drive.h"
 
@@ -289,6 +290,134 @@ static void demonstration() {
   CHECK(fabsf(session.tries[1].sprint[1] + 4.1f * logf(1 - 100 / 262.0f)) < 0.01f);
 }
 
+// The Racing Club at the other end of the connection, which does not get every seventh message.
+struct Listener {
+  Live live = {};
+  size_t room;
+  double now = 0, judgedAt = 0;
+  int attempts = 0;
+  std::string heard;
+  std::string result;
+  std::vector<int> curve;
+  // The recalculated curve that follows the result.
+  std::vector<int> whole;
+
+  void take(const std::string &message) {
+    CHECK(message.size() <= room);
+    std::string kind = message.substr(0, message.find(':')), content = message.substr(message.find(':') + 1);
+    if (kind == "MSG_CURVE") {
+      CHECK(std::stoul(content) == curve.size());
+      for (size_t comma = content.find(','); comma != std::string::npos; comma = content.find(',', comma + 1)) {
+        curve.push_back(std::stoi(content.substr(comma + 1)));
+      }
+      return;
+    }
+    if (!result.empty() && whole.empty()) whole = curve;
+    curve.clear();
+    if (kind == "MSG_RUN") {
+      result = content + ",";
+      judgedAt = now;
+    }
+    heard += (heard.empty() ? "" : " ") + content.substr(0, content.find(','));
+  }
+
+  void listen(const App &app, const Session &session) {
+    char text[245];
+    Live next = live;
+    while (liveNext(next, meter, app, session, text, room) && ++attempts % 7) {
+      take(text);
+      live = next;
+    }
+  }
+
+  bool holds(const std::string &pair) const { return result.find("," + pair + ",") != std::string::npos; }
+  bool names(const std::string &name) const { return result.find("," + name + "=") != std::string::npos; }
+};
+
+// In seconds after the start of the run.
+struct Gap {
+  double from, to;
+};
+
+// Drives once and lets the Racing Club listen, from the start or only after some seconds. In the gap it is not there.
+static Listener told(const Speed &speed, double seconds, size_t room, double from, Session &session,
+                     Gap gap = {1000, 0}) {
+  Listener listener;
+  listener.room = room;
+  App app = {};
+  Drive drive;
+  fresh(drive);
+  auto edges = drive.edges(speed, seconds);
+  uint32_t start = drive.clock - 100000, taken = start;
+  size_t next = 0;
+  meter.level = !edges[0].level;
+  uint32_t end = std::max(edges.back().at + 1000000, drive.clock + (uint32_t)((gap.to + 1) * 1e6));
+  for (uint32_t now = start; now < end; now += 1050) {
+    double at = listener.now = (int32_t)(now - drive.clock) / 1e6;
+    if (at >= gap.from && at < gap.to) {
+      liveLost(listener.live);
+    } else if (!listener.live.on && at >= from) {
+      listener.curve.clear();
+      liveStart(listener.live, app);
+    }
+    for (; next < edges.size() && edges[next].at <= now; next++, taken = now) meterEdge(meter, edges[next].at, edges[next].level);
+    meterIdle(meter, next ? now - taken : 600000);
+    if (appFollow(app, meter, session, now / 1000)) {
+      CHECK(!listener.live.on || listener.curve.size() > 0);
+      liveResult(listener.live);
+    }
+    listener.listen(app, session);
+  }
+  return listener;
+}
+
+static bool complete(const Listener &listener, const Result &result) {
+  return listener.whole == std::vector<int>(result.curve, result.curve + result.points);
+}
+
+// The run ends by itself after about 15 seconds, and its result stays on the display for a minute.
+static void interrupted() {
+  static Session session;
+  auto heard = [](Gap gap, bool whole, size_t room = 244) {
+    session = {};
+    Listener club = told(car(262, 3), 20, room, -0.1, session, gap);
+    CHECK(session.last.points > 100 && complete(club, session.last) == whole);
+    return club.heard;
+  };
+  CHECK(heard({5, 8}, true) == "ready run run counts rolling ready");
+  CHECK(heard({5, 30}, true) == "ready run counts ready");
+  CHECK(heard({5, 90}, false) == "ready run ready");
+  CHECK(heard({30, 32}, true) == "ready run counts rolling ready ready");
+  CHECK(heard({-0.05, 30}, false) == "ready ready");
+  // Cut off between the judgement and the end of the curve, the run already counts there.
+  double judgedAt = told(car(262, 3), 20, 20, -0.1, session).judgedAt;
+  CHECK(heard({judgedAt + 0.005, judgedAt + 1}, false, 20) == "ready run counts rolling ready");
+}
+
+static void live() {
+  static Session session;
+  session = {};
+  char text[245];
+  Live off = {};
+  CHECK(!liveNext(off, meter, {}, session, text, 244));
+  auto number = [](float value) { return std::to_string(lroundf(value)); };
+  for (size_t room : {244, 180, 20}) {
+    for (double from : {-0.1, 6.0}) {
+      Listener app = told(car(262, 3), 20, room, from, session);
+      const Figures &figures = session.last.figures;
+      CHECK(complete(app, session.last));
+      CHECK(app.heard == (from < 0 ? "ready run counts rolling ready" : "run counts rolling ready"));
+      if (room == 20) continue;
+      CHECK(app.holds("points=" + number(session.last.points)) && app.holds("top=" + number(figures.top * 10)));
+      CHECK(app.holds("0-50=" + number(figures.sprint[0] * 1000)) && app.holds("0-200=" + number(figures.sprint[3] * 1000)));
+      CHECK(app.holds("100-200=" + number(figures.pull * 1000)));
+    }
+  }
+  Listener early = told(lifted(262, 6.35, 3), 9, 244, -0.1, session);
+  CHECK(early.heard == "ready run lifted rolling ready" && early.names("0-50") && !early.names("0-150"));
+  CHECK(complete(early, session.last));
+}
+
 struct Part {
   lgfx::LGFX_Sprite &band;
   int top;
@@ -362,16 +491,22 @@ static void network(const char *out, const Session &session) {
     view.offer = offer;
     shoot(out, name, view);
   };
+  // Nothing set up yet, and the setup WLAN stays closed while the Racing Club is connected.
+  const Wifi unknown = {"", "", "", "", ""};
   const Wifi online = {"Rennbahn", "192.168.178.57", "", "", ""};
   const Wifi guest = {"", "", "Pruefstand-365C", "40718263", "192.168.4.1", true};
   const Offer none = {"", false, -1}, offer = {"0.3.0", false, -1}, missed = {"0.3.0", true, -1};
+  const Offer looking = {"", false, -1, true};
   with("a-offer-curve", Page::Ready, Style::Curve, online, offer);
   with("a-offer-dial", Page::Ready, Style::Dial, online, offer);
   with("a-offer-missed", Page::Ready, Style::Curve, online, missed);
   with("a-offer-progress", Page::Ready, Style::Curve, online, {"0.3.0", false, 42});
+  with("a-looking-curve", Page::Ready, Style::Curve, online, looking);
+  with("a-looking-dial", Page::Ready, Style::Dial, online, looking);
   with("b-menu-offer", Page::Menu, Style::Curve, online, offer);
   with("b-menu-alone", Page::Menu, Style::Dial, alone, none);
   with("b-menu-joining", Page::Menu, Style::Dial, joining, none);
+  with("b-menu-new", Page::Menu, Style::Dial, unknown, none);
   with("c-wifi-alone", Page::Network, Style::Curve, alone, none);
   with("c-wifi-guest", Page::Network, Style::Curve, guest, none);
   with("c-wifi-joining", Page::Network, Style::Curve, joining, none);
@@ -434,6 +569,8 @@ int main(int count, char **arguments) {
   measurement();
   pages();
   demonstration();
+  live();
+  interrupted();
   screensBegin();
   if (count > 1) screens(arguments[1]);
   printf(failures ? "%d checks failed\n" : "all checks passed\n", failures);

@@ -15,6 +15,7 @@
 #define TRIAL_MS 30000
 #define RETRY_MS 15000
 #define TRIAL_FAILURES 3
+#define REACH_MS 5000
 
 static String ssid;
 static String password;
@@ -171,7 +172,7 @@ void networkBegin(const String &wantedSsid, const String &wantedPassword, const 
   lostAt = triedAt = millis();
 }
 
-void networkLoop(bool watched) {
+void networkLoop(bool watched, bool wanted) {
   if (gotIp) {
     gotIp = false;
     if (!trial.running) printf("ONLINE http://%s\r\n", ip);
@@ -192,11 +193,22 @@ void networkLoop(bool watched) {
     triedAt = millis();
     WiFi.begin(ssid.c_str(), password.c_str());
   }
+  if (!wanted && !watched) {
+    lostAt = millis();
+    if (setupOpen) closeSetup();
+    return;
+  }
   bool waitedLongEnough = ssid.isEmpty() || millis() - lostAt > SETUP_AFTER_MS;
   if (!connected && !setupOpen && !trial.running && waitedLongEnough) openSetup();
 }
 
 bool networkConnected() { return connected; }
+
+bool networkReaches(const char *host) {
+  NetworkClient client;
+  return client.connect(host, 443, REACH_MS);
+}
+
 const char *networkIp() { return connected ? ip : ""; }
 const char *networkSetupName() { return setupOpen ? setupName : ""; }
 const char *networkSetupPassword() { return setupOpen ? setupPassword : ""; }

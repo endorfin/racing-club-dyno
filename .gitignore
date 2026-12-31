@@ -1,6 +1,7 @@
 build/
 dist/
 .arduino/
+site/firmware/
 firmware/dyno/src/page.h
 firmware/dyno/src/signing_key.h
 .DS_Store

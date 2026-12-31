@@ -5,7 +5,7 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 ![Bereit, laufender Versuch und Ergebnis als Kurve, darunter der laufende Versuch als Tacho, die Zeiten als Tabelle und der Median aus drei Versuchen](docs/screens.png)
 
 > [!NOTE]
-> In Entwicklung: Flash-Seite, erstes Release und die Übertragung in den Racing Club fehlen noch.
+> In Entwicklung: Das erste Release mit der Flash-Seite und die Übertragung in den Racing Club fehlen noch.
 
 ## Was du brauchst
 
@@ -13,6 +13,7 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 - einen Rollenprüfstand: eine Rolle mit 19 mm Durchmesser und auf ihrer Achse eine Scheibe mit 12 Schlitzen
 - eine Gabellichtschranke mit LM393 für 3,3 V
 - ein USB-Kabel, das auch Daten überträgt
+- einen Computer mit Chrome oder Edge, nur zum Aufspielen
 
 Die Lichtschranke steckt in der Buchse `CN1`:
 
@@ -22,6 +23,8 @@ Die Lichtschranke steckt in der Buchse `CN1`:
 | `IO22` | `D0`, das Signal für die Messung |
 | `IO27` | `A0`, wird nicht gebraucht       |
 | `3.3V` | `VCC`                            |
+
+Zum ersten Aufspielen öffnest du die [Flash-Seite](https://endorfin.github.io/racing-club-dyno/) in Chrome oder Edge. Danach bekommt der Prüfstand Updates über sein WLAN.
 
 ## Messen
 
@@ -42,7 +45,7 @@ Messen geht ohne WLAN. Es ist für die Seite des Prüfstands und für Updates da
 1. Im Menü auf „WLAN einrichten“ tippen, den Code mit dem Handy scannen und verbinden. Manche Handys öffnen die Seite des Prüfstands dann von selbst, beim iPhone öffnest du Safari.
 2. Dort das eigene WLAN eintragen. Der Prüfstand startet neu und zeigt seine neue Adresse, wieder mit einem Code. Später stehen beide im Menü.
 
-Auf der Seite stellst du auch Durchmesser und Schlitze deiner Rolle ein. Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“.
+Auf der Seite stellst du auch Durchmesser und Schlitze deiner Rolle ein. Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“. Das WLAN trägst du dann über die Flash-Seite ein.
 
 Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Gibt es eine, steht unten im Startbildschirm ein gelber Knopf zum Installieren. Das dauert etwa eine Minute, solange misst er nicht.
 
@@ -92,6 +95,7 @@ Nach jedem Versuch schreibt das Board Zeiten, Impulse und Kurve auf die serielle
 | `src/network.*`, `src/web.*`, `src/device.*`, `page.html` | WLAN und Seite des Prüfstands                           |
 | `src/update.*`                                            | signierte Updates mit Rückfall auf die alte Version     |
 | `src/fonts.h`                                             | erzeugt von `tools/assets.py`                           |
+| `site/`                                                   | Flash-Seite, lokal mit `python3 firmware/serve-site.py` |
 
 Während eines Versuchs nimmt die Geräteseite nichts an, WLAN und Updates warten: Schreiben in den Flash und die Suche nach WLANs kosten Impulse.
 

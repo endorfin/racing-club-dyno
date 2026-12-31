@@ -28,9 +28,11 @@ const float TARGET[TARGETS] = {50, 100, 150, 200};
 #define LIFT_MIN 5.0f
 #define LIFT_SHARE 0.03f
 #define LIFT_SECONDS 0.3f
+// From here on a run ends as soon as the car gains little speed. Waiting for its true top would take half a minute.
+#define HOLD_SECONDS 10
 // A real car gains speed in waves and does not get faster for up to a second in between.
-#define SETTLED_POINTS 30
-#define SETTLED_GAIN 0.01f
+#define SETTLED_POINTS 20
+#define SETTLED_GAIN 0.06f
 #define CREEP_SECONDS 2.0f
 #define CREEP_SPEED 20.0f
 #define LEARN_SPEED 60.0f
@@ -207,7 +209,7 @@ static void learnSlits(Meter &m) {
 
 static bool settled(const Meter &m) {
   const Result &result = m.result;
-  if (result.points <= SETTLED_POINTS) return false;
+  if (m.seenAt < HOLD_SECONDS) return false;
   float before = result.curve[result.points - 1 - SETTLED_POINTS] / 10.0f;
   return result.figures.top - before <= SETTLED_GAIN * result.figures.top;
 }
@@ -235,7 +237,7 @@ static void judge(Meter &m) {
   if (top >= PEAK_MIN) {
     if (settled(m)) return finish(m, Verdict::Counts);
     if (m.seenSpeed >= top - fmaxf(LIFT_MIN, top * LIFT_SHARE)) m.heldAt = m.seenAt;
-    if (m.seenAt - m.heldAt > LIFT_SECONDS) return finish(m, Verdict::Lifted);
+    if (m.seenAt - m.heldAt > LIFT_SECONDS) return finish(m, m.heldAt < HOLD_SECONDS ? Verdict::Lifted : Verdict::Counts);
   }
   if (m.count == PULSES_MAX || m.result.points == CURVE_MAX) finish(m, Verdict::Lifted);
 }

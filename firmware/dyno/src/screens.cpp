@@ -130,6 +130,9 @@ static Chart chartOf(int y, int h, float seconds, float speed) {
   return chart;
 }
 
+// How long a run usually takes.
+#define RUN_SECONDS 13
+
 static int gridOf(const Chart &chart) { return chart.speed > 160 ? 100 : 50; }
 
 static void grid(const Chart &chart) {
@@ -211,7 +214,7 @@ static void readyCurve(const Session &session) {
   tryOf(attempt, sizeof attempt, sessionNext(session));
   text(name20, "Bereit", 8, 16, WHITE);
   text(info18, attempt, width - 8, 16, WHITE, RIGHT);
-  Chart chart = chartOf(38, 194, any ? secondsOf(last) : 12, any ? last.figures.top : 240);
+  Chart chart = chartOf(38, 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
   grid(chart);
   gridNumbers(chart, -9);
   if (any) {
@@ -223,10 +226,8 @@ static void readyCurve(const Session &session) {
 
 static void runCurve(const Meter &meter, const Session &session) {
   const Result &now = meter.result, &last = session.last;
-  float seconds = meterSeconds(meter), before = session.hasLast ? secondsOf(last) : 12;
-  // Beyond the last run the time grows in steps, so that the curve does not shrink all the time.
-  if (seconds > before) before = ceilf(seconds / 4) * 4;
-  Chart chart = chartOf(38, 194, before, fmaxf(now.figures.top, session.hasLast ? last.figures.top : 240));
+  float seconds = meterSeconds(meter), before = session.hasLast ? secondsOf(last) : RUN_SECONDS;
+  Chart chart = chartOf(38, 194, fmaxf(seconds, before), fmaxf(now.figures.top, session.hasLast ? last.figures.top : 240));
   grid(chart);
   gridNumbers(chart, -9);
   area(chart, now);

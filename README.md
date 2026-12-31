@@ -26,10 +26,10 @@ Die Lichtschranke steckt in der Buchse `CN1`:
 ## Messen
 
 1. Auto auf die Rolle stellen und kurz warten, bis sie stillsteht.
-2. Vollgas geben und halten, bis das Ergebnis erscheint. Der Versuch endet von selbst, sobald das Tempo in drei Sekunden um höchstens 1 % steigt. Das dauert je nach Auto 20 bis 30 Sekunden.
-3. Nach drei Versuchen zeigt das Display den Median und die Streuung.
+2. Vollgas geben und halten, bis das Ergebnis erscheint. Der Versuch endet von selbst: ab 10 Sekunden, sobald das Auto in zwei Sekunden um weniger als 6 % schneller wird. In den Testläufen dauerte das 12 bis 13 Sekunden. „Spitze“ ist das höchste Tempo bis dahin.
+3. Nach zwei oder drei Versuchen zeigt das Display auch den Median und die Streuung.
 
-Wer vorher vom Gas geht, sieht „Zu früh vom Gas“; dieser Versuch zählt nicht.
+Wer in den ersten 10 Sekunden vom Gas geht, sieht „Zu früh vom Gas“; dieser Versuch zählt nicht.
 
 Ein Tipp auf das Ergebnis wechselt zwischen Kurve, Tabelle und Median. Im Startbildschirm öffnet ein Tipp die Einstellungen: Darstellung als Kurve oder Tacho, Helligkeit und Ausrichtung.
 

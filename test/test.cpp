@@ -1,0 +1,384 @@
+#include <LovyanGFX.hpp>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+
+#include <string>
+
+#include "../firmware/dyno/src/demo.h"
+#include "../firmware/dyno/src/screens.h"
+#include "drive.h"
+
+static int failures = 0;
+#define CHECK(what)                                  \
+  if (!(what)) {                                     \
+    printf("FAILED line %d: %s\n", __LINE__, #what); \
+    failures++;                                      \
+  }
+
+// The main loop of the board has 8 KB of stack, and drawing a screen starts 1 KB down.
+#define STACK_MAX 6000
+
+using Speed = std::function<double(double)>;
+
+static Speed car(double top, double tau) {
+  return [=](double t) { return t <= 0 ? 0 : top * (1 - exp(-t / tau)); };
+}
+// Full throttle until `off`, then the roller runs out.
+static Speed lifted(double top, double tau, double off) {
+  return [=](double t) { return t < off ? car(top, tau)(t) : fmax(0, car(top, tau)(off) - (t - off) * 60); };
+}
+
+static Meter meter;
+
+static void fresh(Drive &drive) {
+  meterBegin(meter, drive.gauge);
+  meterIdle(meter, 600000);
+}
+
+static double off(int i, const Speed &speed) { return fabs(meter.result.figures.sprint[i] - reached(speed, TARGET[i], 30)); }
+
+static void accuracy() {
+  std::mt19937 random(3);
+  std::uniform_real_distribution<double> phase(0, 1);
+  std::normal_distribution<double> slit(0, 0.1);
+  for (int run = 0; run < 24; run++) {
+    Drive drive;
+    drive.phase = phase(random);
+    drive.random.seed(run);
+    drive.duty = run % 3 == 0 ? 0.3 : 0.5;
+    drive.chatter = run % 2 ? 0.3 : 0;
+    for (int i = 0; i < 12; i++) drive.slit.push_back(slit(random));
+    if (run % 4 == 0) drive.clock = 0xFFFFFFFF - 3000000;
+    Speed speed = run % 2 ? car(262, 6.35) : car(300, 2.96);
+    fresh(drive);
+    CHECK(give(meter, drive.edges(speed, run % 2 ? 32 : 18)));
+    CHECK(meter.result.verdict == Verdict::Counts);
+    for (int i = 0; i < TARGETS; i++) CHECK(off(i, speed) < 0.015);
+    CHECK(fabs(meter.result.figures.top - speed(secondsOf(meter.result))) < 1);
+    CHECK((meter.glitches > 100) == (drive.chatter > 0));
+    CHECK(meter.extra == 0 && meter.missed == 0);
+  }
+}
+
+// A slit that is not seen or seen twice must not shift the others.
+static void lostPulses() {
+  Drive drive;
+  Speed speed = car(262, 6.35);
+  auto edges = drive.edges(speed, 32);
+  edges.erase(edges.begin() + 1600, edges.begin() + 1602);
+  edges.erase(edges.begin() + 2400, edges.begin() + 2402);
+  Drive::Edge first = edges[3000], second = edges[3001];
+  uint32_t third = (second.at - first.at) / 3;
+  edges.insert(edges.begin() + 3001, {{first.at + third, !first.level}, {first.at + 2 * third, first.level}});
+  fresh(drive);
+  CHECK(give(meter, edges));
+  CHECK(meter.missed == 2 && meter.extra == 1);
+  for (int i = 0; i < TARGETS; i++) CHECK(off(i, speed) < 0.015);
+  // Several in a row are filled in too. During the first pulses that costs the start some accuracy, but not the run.
+  for (int from : {2, 4, 6, 8, 12, 16, 24, 40, 900, 4000}) {
+    for (int count = 1; count <= 3; count++) {
+      auto gaps = drive.edges(speed, 32);
+      gaps.erase(gaps.begin() + from, gaps.begin() + from + 2 * count);
+      fresh(drive);
+      CHECK(give(meter, gaps) && meter.result.verdict == Verdict::Counts);
+      CHECK(meter.extra <= 2);
+      for (int i = 0; i < TARGETS; i++) CHECK(off(i, speed) < (from < 16 ? 0.3 : 0.015));
+      if (from >= 40) CHECK(meter.missed == count && meter.extra == 0);
+    }
+  }
+}
+
+// Runs with the real car, throttle held until the end. The first two were recorded while the levels still came from
+// the capture unit, where every hundredth is wrong, and once ended after two seconds. The others once ended at the
+// first wave in the speed.
+static void realRuns(const char *folder) {
+  struct {
+    const char *name;
+    Verdict verdict;
+    float sprint[TARGETS], top, seconds;
+    int missed;
+  } runs[] = {{"235-kmh", Verdict::Lifted, {1.034f, 2.400f, 4.424f, 6.936f}, 234.4f, 9.7f, 22},
+              {"212-kmh", Verdict::Lifted, {0.839f, 2.329f, 4.218f, 6.794f}, 212.1f, 7.5f, 19},
+              {"267-kmh", Verdict::Lifted, {0.930f, 2.422f, 4.315f, 6.973f}, 267.2f, 15.7f, 0},
+              {"315-kmh", Verdict::Lifted, {1.046f, 2.479f, 4.436f, 6.965f}, 314.7f, 25.2f, 0}};
+  for (auto &run : runs) {
+    auto edges = recorded((std::string(folder) + "/" + run.name + ".txt").c_str());
+    CHECK(edges.size() > 3000);
+    if (edges.empty()) continue;
+    Drive drive;
+    fresh(drive);
+    CHECK(replay(meter, edges));
+    const Figures &figures = meter.result.figures;
+    CHECK(meter.result.verdict == run.verdict);
+    for (int i = 0; i < TARGETS; i++) CHECK(fabsf(figures.sprint[i] - run.sprint[i]) < 0.005f);
+    CHECK(fabsf(figures.top - run.top) < 0.5f && fabsf(secondsOf(meter.result) - run.seconds) < 0.15f);
+    CHECK(run.missed ? abs(meter.missed - run.missed) <= 2 && meter.extra <= 1 : !meter.missed && !meter.extra);
+  }
+}
+
+static void aborted() {
+  Drive drive;
+  Speed speed = lifted(262, 6.35, 5);
+  fresh(drive);
+  CHECK(give(meter, drive.edges(speed, 12)));
+  CHECK(meter.result.verdict == Verdict::Lifted);
+  CHECK(off(1, speed) < 0.015 && isnan(meter.result.figures.sprint[2]) && isnan(meter.result.figures.pull));
+  CHECK(fabs(meter.result.figures.top - speed(4.99)) < 2 && fabs(secondsOf(meter.result) - 5) < 0.2);
+  CHECK(meter.motion == Motion::Rest);
+  // The speed sags for a moment, but the throttle is held.
+  Speed sagging = [](double t) { return car(262, 6.35)(t) * (t > 4 && t < 4.2 ? 0.92 : 1); };
+  fresh(drive);
+  CHECK(give(meter, drive.edges(sagging, 32)) && meter.result.verdict == Verdict::Counts);
+  // A real car gains speed in waves. That it does not get faster for a second is not the end.
+  Speed waves = [](double t) { return car(323, 8.5)(t) + (t > 2 ? 2 * sin(t * 2 * M_PI / 2.4) : 0); };
+  fresh(drive);
+  CHECK(give(meter, drive.edges(waves, 40)) && meter.result.verdict == Verdict::Counts);
+  CHECK(secondsOf(meter.result) > 22 && meter.result.figures.top > 300);
+}
+
+static void noRun() {
+  Drive drive;
+  // A hand puts the car onto the roller.
+  fresh(drive);
+  CHECK(!give(meter, drive.edges([](double t) { return t < 0.4 ? 12 : 0; }, 1)));
+  CHECK(meter.motion == Motion::Rest && meter.speed == 0);
+  // Creeping first is no standing start, and there is none without a rest.
+  Speed creeping = [](double t) { return t < 3 ? 6 : 6 + car(256, 3)(t - 3); };
+  CHECK(!give(meter, drive.edges(creeping, 16), false));
+  CHECK(meter.motion == Motion::Rolling);
+  meterIdle(meter, 600000);
+  drive.clock = 40000000;
+  CHECK(give(meter, drive.edges(car(256, 3), 20)));
+  CHECK(meter.result.verdict == Verdict::Counts && off(1, car(256, 3)) < 0.015);
+  // Throttle again while the roller still turns.
+  Speed twice = [](double t) { return t < 8 ? lifted(262, 6.35, 5)(t) : 40 + car(200, 3)(t - 8); };
+  drive.clock = 80000000;
+  int finished = 0;
+  auto edges = drive.edges(twice, 20);
+  for (auto &edge : edges) {
+    meterEdge(meter, edge.at, edge.level);
+    finished += meterFinished(meter);
+  }
+  CHECK(finished == 1);
+}
+
+static Result resultOf(double top, double tau, double seconds = 34, double phase = 0.4) {
+  Drive drive;
+  drive.phase = phase;
+  fresh(drive);
+  give(meter, drive.edges(car(top, tau), seconds));
+  return meter.result;
+}
+
+static void measurement() {
+  static Session session;
+  session = {};
+  Result slow = resultOf(255, 6.75), quick = resultOf(262, 6.35), middle = resultOf(258, 6.5);
+  Result early = slow;
+  early.verdict = Verdict::Lifted;
+  CHECK(sessionNext(session) == 1);
+  sessionAdd(session, slow);
+  CHECK(session.number == 1 && sessionNext(session) == 2 && !session.hasBefore);
+  sessionAdd(session, early);
+  CHECK(session.number == 0 && session.count == 1 && sessionNext(session) == 2 && session.hasBefore);
+  sessionAdd(session, quick);
+  sessionAdd(session, middle);
+  CHECK(session.number == 3 && session.count == 3 && sessionNext(session) == 1);
+  Figures value, spread;
+  sessionMiddle(session, value, spread);
+  CHECK(value.sprint[1] == middle.figures.sprint[1] && value.top == middle.figures.top);
+  CHECK(fabsf(spread.sprint[1] - (slow.figures.sprint[1] - quick.figures.sprint[1]) / 2) < 1e-4f);
+  sessionAdd(session, quick);
+  CHECK(session.number == 1 && session.count == 1);
+  // Two of three did not get that far.
+  session.count = 3;
+  session.tries[0].sprint[3] = session.tries[1].sprint[3] = NAN;
+  sessionMiddle(session, value, spread);
+  CHECK(isnan(value.sprint[3]) && !isnan(value.sprint[1]));
+}
+
+static void pages() {
+  static Session session;
+  session = {};
+  App app = {};
+  Drive drive;
+  fresh(drive);
+  auto edges = drive.edges(car(262, 3), 20);
+  CHECK(!appFollow(app, meter, session, 0) && app.page == Page::Ready);
+  CHECK(appTap(app, session, 320, 240, 10, 10, 1000) == Tile::None && app.page == Page::Menu);
+  CHECK(appTap(app, session, 320, 240, 10, 10, 2000) == Tile::Style && app.page == Page::Menu);
+  CHECK(appTap(app, session, 320, 240, 300, 10, 2000) == Tile::Brightness);
+  CHECK(appTap(app, session, 320, 240, 10, 200, 2000) == Tile::Turn);
+  CHECK(appTap(app, session, 320, 240, 10, 230, 2000) == Tile::None && app.page == Page::Menu);
+  appFollow(app, meter, session, 23000);
+  CHECK(app.page == Page::Ready);
+  appTap(app, session, 320, 240, 10, 10, 30000);
+  // A run closes the menu and shows its result.
+  bool finished = false, shown = false;
+  for (auto &edge : edges) {
+    meterEdge(meter, edge.at, edge.level);
+    finished |= appFollow(app, meter, session, 31000);
+    shown |= app.page == Page::Running;
+  }
+  CHECK(shown && finished && app.page == Page::Result && session.number == 1);
+  CHECK(appSheet(app, session, Style::Curve) == Sheet::Curve && appSheet(app, session, Style::Dial) == Sheet::Table);
+  // Taking the car off the roller turns it as well, the result stays.
+  meterIdle(meter, 600000);
+  shown = false;
+  for (auto &edge : drive.edges([](double t) { return t < 0.4 ? 35 : 0; }, 1)) {
+    meterEdge(meter, edge.at, edge.level);
+    CHECK(!appFollow(app, meter, session, 31500));
+    shown |= app.page == Page::Running;
+  }
+  CHECK(shown);
+  meterIdle(meter, 600000);
+  CHECK(!appFollow(app, meter, session, 31600) && app.page == Page::Result && session.count == 1);
+  appTap(app, session, 320, 240, 10, 10, 32000);
+  CHECK(appSheet(app, session, Style::Curve) == Sheet::Table && appSheet(app, session, Style::Dial) == Sheet::Curve);
+  appTap(app, session, 320, 240, 10, 10, 33000);
+  CHECK(appSheet(app, session, Style::Curve) == Sheet::Curve);
+  sessionAdd(session, session.last);
+  appTap(app, session, 320, 240, 10, 10, 34000);
+  appTap(app, session, 320, 240, 10, 10, 35000);
+  CHECK(appSheet(app, session, Style::Curve) == Sheet::Middle && appSheet(app, session, Style::Dial) == Sheet::Middle);
+  appFollow(app, meter, session, 96000);
+  CHECK(app.page == Page::Ready);
+}
+
+static void demonstration() {
+  static Session session;
+  session = {};
+  App app = {};
+  Drive drive;
+  meterBegin(meter, drive.gauge);
+  demoStart(0);
+  int finished = 0;
+  for (uint32_t now = 0; now < 100000; now += 60) {
+    demoFeed(meter, now * 1000);
+    finished += appFollow(app, meter, session, now);
+  }
+  demoStop();
+  CHECK(finished == 3 && session.count == 3);
+  CHECK(fabsf(session.tries[1].sprint[1] + 4.1f * logf(1 - 100 / 262.0f)) < 0.01f);
+}
+
+struct Part {
+  lgfx::LGFX_Sprite &band;
+  int top;
+  const View &view;
+};
+
+// Draws on a stack of its own and returns how much of it that took.
+static size_t stackOf(Part part) {
+  const size_t size = 1 << 18;
+  uint8_t *stack = (uint8_t *)aligned_alloc(1 << 14, size);
+  memset(stack, 0xA5, size);
+  pthread_attr_t attributes;
+  pthread_attr_init(&attributes);
+  pthread_attr_setstack(&attributes, stack, size);
+  auto draw = [](void *from) -> void * {
+    Part &part = *(Part *)from;
+    screensDraw(part.band, part.top, part.view);
+    return nullptr;
+  };
+  pthread_t thread;
+  pthread_create(&thread, &attributes, draw, &part);
+  pthread_join(thread, nullptr);
+  size_t untouched = 0;
+  while (stack[untouched] == 0xA5) untouched++;
+  free(stack);
+  return size - untouched;
+}
+
+static void shoot(const char *out, const char *name, Page page, Sheet sheet, Style style, const Session &session) {
+  View view = {320, 240, page, sheet, style, &meter, &session, {80, "Version 0.1.0"}};
+  lgfx::LGFX_Sprite band;
+  band.setColorDepth(16);
+  band.createSprite(view.width, BAND);
+  char path[300];
+  snprintf(path, sizeof path, "%s/%s.ppm", out, name);
+  FILE *file = fopen(path, "wb");
+  fprintf(file, "P6 %d %d 255\n", view.width, view.height);
+  size_t deepest = 0;
+  for (int top = 0; top < view.height; top += BAND) {
+    deepest = std::max(deepest, stackOf({band, top, view}));
+    for (int y = 0; y < BAND; y++) {
+      for (int x = 0; x < view.width; x++) {
+        lgfx::rgb565_t pixel(band.readPixel(x, y));
+        uint8_t rgb[] = {pixel.R8(), pixel.G8(), pixel.B8()};
+        fwrite(rgb, 1, 3, file);
+      }
+    }
+  }
+  fclose(file);
+  if (deepest > STACK_MAX) printf("%s takes %zu bytes of the stack\n", name, deepest);
+  CHECK(deepest <= STACK_MAX);
+}
+
+// Leaves the meter in the middle of a run.
+static void running(double top, double tau, double seconds) {
+  Drive drive;
+  fresh(drive);
+  give(meter, drive.edges(car(top, tau), seconds), false);
+}
+
+static void screens(const char *out) {
+  static Session none, first, second, third, early, quick;
+  Result slow = resultOf(255, 6.75), fast = resultOf(262, 6.35), middle = resultOf(258, 6.5), rapid = resultOf(345, 3, 20);
+  Drive drive;
+  fresh(drive);
+  give(meter, drive.edges(lifted(262, 6.35, 5), 12));
+  Result cut = meter.result;
+  none = {};
+  first = {};
+  sessionAdd(first, slow);
+  second = first;
+  sessionAdd(second, fast);
+  third = second;
+  sessionAdd(third, middle);
+  early = second;
+  sessionAdd(early, cut);
+  quick = {};
+  sessionAdd(quick, rapid);
+  auto both = [&](const char *name, Page page, Sheet sheet, const Session &session) {
+    char path[60];
+    snprintf(path, sizeof path, "%s-curve", name);
+    shoot(out, path, page, sheet, Style::Curve, session);
+    snprintf(path, sizeof path, "%s-dial", name);
+    shoot(out, path, page, sheet, Style::Dial, session);
+  };
+  both("1-ready-first", Page::Ready, Sheet::Curve, none);
+  both("2-ready", Page::Ready, Sheet::Curve, first);
+  running(262, 6.35, 0.9);
+  both("3-run-start", Page::Running, Sheet::Curve, none);
+  running(262, 6.35, 3.8);
+  both("4-run", Page::Running, Sheet::Curve, first);
+  running(345, 3, 9);
+  both("5-run-quick", Page::Running, Sheet::Curve, first);
+  shoot(out, "6-result-a", Page::Result, Sheet::Curve, Style::Curve, first);
+  shoot(out, "6-result-b", Page::Result, Sheet::Curve, Style::Curve, second);
+  shoot(out, "7-table-a", Page::Result, Sheet::Table, Style::Dial, first);
+  shoot(out, "7-table-b", Page::Result, Sheet::Table, Style::Dial, second);
+  shoot(out, "7-table-c", Page::Result, Sheet::Table, Style::Dial, third);
+  shoot(out, "8-early-a", Page::Result, Sheet::Curve, Style::Curve, early);
+  shoot(out, "8-early-b", Page::Result, Sheet::Table, Style::Curve, early);
+  shoot(out, "8-middle", Page::Result, Sheet::Middle, Style::Curve, third);
+  shoot(out, "8-quick", Page::Result, Sheet::Curve, Style::Curve, quick);
+  both("9-menu", Page::Menu, Sheet::Curve, none);
+}
+
+int main(int count, char **arguments) {
+  accuracy();
+  lostPulses();
+  realRuns("test/runs");
+  aborted();
+  noRun();
+  measurement();
+  pages();
+  demonstration();
+  screensBegin();
+  if (count > 1) screens(arguments[1]);
+  printf(failures ? "%d checks failed\n" : "all checks passed\n", failures);
+  return failures ? 1 : 0;
+}

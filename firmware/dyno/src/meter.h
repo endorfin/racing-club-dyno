@@ -1,7 +1,7 @@
 #pragma once
 #include <stdint.h>
 
-// Turns the edges of the light barrier into runs: a standing start, full throttle, until the speed settles.
+// Turns the edges of the light barrier into runs: a standing start and full throttle, until it is released.
 
 #define TARGETS 4
 #define CURVE_STEP 0.1f

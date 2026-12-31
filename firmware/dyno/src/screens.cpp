@@ -131,7 +131,7 @@ static Chart chartOf(int y, int h, float seconds, float speed) {
 }
 
 // How long a run usually takes.
-#define RUN_SECONDS 13
+#define RUN_SECONDS 16
 
 static int gridOf(const Chart &chart) { return chart.speed > 160 ? 100 : 50; }
 

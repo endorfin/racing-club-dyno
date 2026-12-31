@@ -28,11 +28,12 @@ const float TARGET[TARGETS] = {50, 100, 150, 200};
 #define LIFT_MIN 5.0f
 #define LIFT_SHARE 0.03f
 #define LIFT_SECONDS 0.3f
-// From here on a run ends as soon as the car gains little speed. Waiting for its true top would take half a minute.
+// Releasing the throttle ends a run. From here on the run counts then.
 #define HOLD_SECONDS 10
-// A real car gains speed in waves and does not get faster for up to a second in between.
-#define SETTLED_POINTS 20
-#define SETTLED_GAIN 0.06f
+// A run also ends when there is nothing left to gain. A real car gains speed in waves and does not get faster for up
+// to a second in between, so anything less patient ends runs that still go on.
+#define SETTLED_POINTS 30
+#define SETTLED_GAIN 0.01f
 #define CREEP_SECONDS 2.0f
 #define CREEP_SPEED 20.0f
 #define LEARN_SPEED 60.0f
@@ -218,12 +219,12 @@ static void finish(Meter &m, Verdict verdict) {
   learnSlits(m);
   clear(m.result);
   m.next = 0;
-  bool lifted = verdict == Verdict::Lifted;
-  follow(m, lifted ? LIVE_TICKS : RESULT_TICKS);
+  follow(m, verdict == Verdict::Lifted ? LIVE_TICKS : RESULT_TICKS);
   Result &result = m.result;
   result.verdict = verdict;
   // Without the rolling out.
-  while (lifted && result.points > 1 && result.curve[result.points - 1] < result.figures.top * 10 - 10) result.points--;
+  float held = result.figures.top * 10 * (1 - LIFT_SHARE / 2);
+  while (result.points > 1 && result.curve[result.points - 1] < held) result.points--;
   m.motion = Motion::Rolling;
   m.finished = true;
 }
@@ -239,7 +240,7 @@ static void judge(Meter &m) {
     if (m.seenSpeed >= top - fmaxf(LIFT_MIN, top * LIFT_SHARE)) m.heldAt = m.seenAt;
     if (m.seenAt - m.heldAt > LIFT_SECONDS) return finish(m, m.heldAt < HOLD_SECONDS ? Verdict::Lifted : Verdict::Counts);
   }
-  if (m.count == PULSES_MAX || m.result.points == CURVE_MAX) finish(m, Verdict::Lifted);
+  if (m.count == PULSES_MAX || m.result.points == CURVE_MAX) finish(m, Verdict::Counts);
 }
 
 static void startRun(Meter &m, uint32_t at) {

@@ -91,7 +91,7 @@ static void lostPulses() {
 
 // Runs with the real car, throttle held until the end. The first two were recorded while the levels still came from
 // the capture unit, where every hundredth is wrong, and once ended after two seconds. The others once ended at a wave
-// in the speed, although the throttle was held until 16 and 25 seconds.
+// in the speed, although the throttle was held until 16, 25 and 22 seconds.
 static void realRuns(const char *folder) {
   struct {
     const char *name;
@@ -101,7 +101,8 @@ static void realRuns(const char *folder) {
   } runs[] = {{"235-kmh", Verdict::Lifted, {1.034f, 2.400f, 4.424f, 6.936f}, 234.4f, 9.7f, 22},
               {"212-kmh", Verdict::Lifted, {0.839f, 2.329f, 4.218f, 6.794f}, 212.1f, 7.5f, 19},
               {"267-kmh", Verdict::Counts, {0.944f, 2.428f, 4.339f, 6.915f}, 265.7f, 15.8f, 0},
-              {"315-kmh", Verdict::Counts, {1.060f, 2.522f, 4.434f, 6.940f}, 314.0f, 25.2f, 0}};
+              {"315-kmh", Verdict::Counts, {1.060f, 2.522f, 4.434f, 6.940f}, 314.0f, 25.2f, 0},
+              {"288-kmh", Verdict::Counts, {1.038f, 2.518f, 4.462f, 7.027f}, 287.7f, 20.5f, 0}};
   for (auto &run : runs) {
     auto edges = recorded((std::string(folder) + "/" + run.name + ".txt").c_str());
     CHECK(edges.size() > 3000);
@@ -135,9 +136,12 @@ static void aborted() {
     CHECK(fabs(meter.result.figures.top - late(off - 0.01)) < 3 && fabs(secondsOf(meter.result) - off) < 0.15);
   }
   // The speed sags for a moment, but the throttle is held until there is nothing left to gain.
-  Speed sagging = [](double t) { return car(262, 6.35)(t) * (t > 4 && t < 4.2 ? 0.92 : 1); };
-  fresh(drive);
-  CHECK(give(meter, drive.edges(sagging, 32)) && meter.result.verdict == Verdict::Counts);
+  for (double from : {4, 12}) {
+    Speed sagging = [=](double t) { return car(262, 6.35)(t) * (t > from && t < from + 0.7 ? 0.93 : 1); };
+    fresh(drive);
+    CHECK(give(meter, drive.edges(sagging, 32)) && meter.result.verdict == Verdict::Counts);
+    CHECK(secondsOf(meter.result) > 18);
+  }
   // A real car gains speed in waves. That it does not get faster for a second is not the end.
   Speed waves = [](double t) { return car(323, 8.5)(t) + (t > 2 ? 2 * sin(t * 2 * M_PI / 2.4) : 0); };
   fresh(drive);

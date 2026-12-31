@@ -25,10 +25,10 @@ const float TARGET[TARGETS] = {50, 100, 150, 200};
 // In slits. A bit more than one, since they are not spaced evenly.
 #define LEAD_WAY 1.1f
 #define PEAK_MIN 50.0f
-#define LIFT_MIN 5.0f
-#define LIFT_SHARE 0.03f
-#define LIFT_SECONDS 0.3f
-// Releasing the throttle ends a run. From here on the run counts then.
+// Releasing the throttle ends a run. A real car also loses up to 5 % for more than half a second under full throttle.
+#define LIFT_SHARE 0.1f
+#define HELD_SHARE 0.03f
+// Held for this long, the run counts.
 #define HOLD_SECONDS 10
 // A run also ends when there is nothing left to gain. A real car gains speed in waves and does not get faster for up
 // to a second in between, so anything less patient ends runs that still go on.
@@ -223,7 +223,7 @@ static void finish(Meter &m, Verdict verdict) {
   Result &result = m.result;
   result.verdict = verdict;
   // Without the rolling out.
-  float held = result.figures.top * 10 * (1 - LIFT_SHARE / 2);
+  float held = result.figures.top * 10 * (1 - HELD_SHARE / 2);
   while (result.points > 1 && result.curve[result.points - 1] < held) result.points--;
   m.motion = Motion::Rolling;
   m.finished = true;
@@ -237,8 +237,8 @@ static void judge(Meter &m) {
   }
   if (top >= PEAK_MIN) {
     if (settled(m)) return finish(m, Verdict::Counts);
-    if (m.seenSpeed >= top - fmaxf(LIFT_MIN, top * LIFT_SHARE)) m.heldAt = m.seenAt;
-    if (m.seenAt - m.heldAt > LIFT_SECONDS) return finish(m, m.heldAt < HOLD_SECONDS ? Verdict::Lifted : Verdict::Counts);
+    if (m.seenSpeed >= top * (1 - HELD_SHARE)) m.heldAt = m.seenAt;
+    if (m.seenSpeed < top * (1 - LIFT_SHARE)) return finish(m, m.heldAt < HOLD_SECONDS ? Verdict::Lifted : Verdict::Counts);
   }
   if (m.count == PULSES_MAX || m.result.points == CURVE_MAX) finish(m, Verdict::Counts);
 }

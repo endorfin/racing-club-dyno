@@ -4,9 +4,6 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 
 ![Bereit, laufender Versuch und Ergebnis als Kurve, darunter der laufende Versuch als Tacho, die Zeiten als Tabelle und der Median aus drei Versuchen](docs/screens.png)
 
-> [!NOTE]
-> Im Racing Club ist der Leistungsprüfstand noch nicht freigeschaltet. Messen geht auch ohne.
-
 ## Was du brauchst
 
 - einen ESP32 mit 2,8"-Display (240 × 320, ST7789 oder ILI9341) und 4 MB Speicher, zum Beispiel den ESP32-2432S028R ([Amazon](https://www.amazon.de/dp/B0G1N16Q16))

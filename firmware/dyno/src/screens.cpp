@@ -372,6 +372,12 @@ static void resultMiddle(const Session &session) {
 
 // The dial
 
+static void arc(int x, int y, int r, int thick, float share) {
+  if (!visible(y - r, 2 * r)) return;
+  band->fillArc(x, y - top, r, r - thick, 135, 405, TILE);
+  if (share * 270 > 1) band->fillArc(x, y - top, r, r - thick, 135, 135 + share * 270, WHITE);
+}
+
 static float dialMax(float top) { return top > 290 ? 400 : 300; }
 
 static void dial(float speed, float marker, float most) {
@@ -381,10 +387,7 @@ static void dial(float speed, float marker, float most) {
     float a = angle(value) * (float)M_PI / 180;
     line(x + cosf(a) * from, y + sinf(a) * from, x + cosf(a) * to, y + sinf(a) * to, thick, color);
   };
-  if (visible(y - r, 2 * r)) {
-    band->fillArc(x, y - top, r, r - 14, 135, 405, TILE);
-    if (speed > 1) band->fillArc(x, y - top, r, r - 14, 135, angle(fminf(speed, most)), WHITE);
-  }
+  arc(x, y, r, 14, fminf(speed, most) / most);
   for (int value = 0; value <= most; value += 50) {
     spoke(value, r - 18, r - 24, 1, MUTED);
     // At 400 the numbers of 100 and 300 would be behind the speed.
@@ -605,16 +608,37 @@ static void drawNetwork(const Wifi &wifi) {
 }
 
 // Four bits per pixel, white on black, straight out of the flash.
-void screensLogo(lgfx::LGFX_Sprite &into, int from, int width, int height) {
-  int x = (width - LOGO_LANDSCAPE_W) / 2, y = (height - LOGO_LANDSCAPE_H) / 2;
-  for (int row = 0; row < LOGO_LANDSCAPE_H; row++) {
+static void bitmap(lgfx::LGFX_Sprite &into, int from, const uint8_t *bits, int x, int y, int w, int h) {
+  for (int row = 0; row < h; row++) {
     if (y + row < from || y + row >= from + BAND) continue;
-    const uint8_t *line = logo_landscape + row * ((LOGO_LANDSCAPE_W + 1) / 2);
-    for (int column = 0; column < LOGO_LANDSCAPE_W; column++) {
+    const uint8_t *line = bits + row * ((w + 1) / 2);
+    for (int column = 0; column < w; column++) {
       int level = column & 1 ? line[column / 2] & 15 : line[column / 2] >> 4;
       if (level) into.drawPixel(x + column, y + row - from, lgfx::color888(level * 17, level * 17, level * 17));
     }
   }
+}
+
+void screensLogo(lgfx::LGFX_Sprite &into, int from, int width, int height) {
+  bitmap(into, from, logo_landscape, (width - LOGO_LANDSCAPE_W) / 2, (height - LOGO_LANDSCAPE_H) / 2, LOGO_LANDSCAPE_W,
+         LOGO_LANDSCAPE_H);
+}
+
+// The idle screen
+
+// Full throttle, top speed for a moment, then the roller runs out.
+static float sweep(uint32_t idle) {
+  float seconds = idle % 9000 / 1000.0f;
+  if (seconds < 5) return (1 - expf(-seconds / 1.3f)) / (1 - expf(-5 / 1.3f));
+  float out = fminf(fmaxf(seconds - 6, 0) / 2, 1);
+  return 1 - out * out * (3 - 2 * out);
+}
+
+static void drawIdle(uint32_t idle, bool notice) {
+  int x = width / 2, y = notice ? 82 : 94;
+  arc(x, y, 72, 10, sweep(idle));
+  bitmap(*band, top, logo_dyno, x - LOGO_DYNO_W / 2, y - 45, LOGO_DYNO_W, LOGO_DYNO_H);
+  bitmap(*band, top, logo_name, x - LOGO_NAME_W / 2, y + 71, LOGO_NAME_W, LOGO_NAME_H);
 }
 
 void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
@@ -641,5 +665,9 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
       return drawMenu(view);
     case Page::Network:
       return drawNetwork(view.wifi);
+    case Page::Idle:
+      drawIdle(view.idle, notice);
+      if (notice) drawNotice(offer);
+      return;
   }
 }

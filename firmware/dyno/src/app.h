@@ -2,7 +2,7 @@
 #include "session.h"
 
 enum class Style : uint8_t { Curve, Dial };
-enum class Page : uint8_t { Ready, Running, Result, Menu, Network };
+enum class Page : uint8_t { Ready, Running, Result, Menu, Network, Idle };
 enum class Sheet : uint8_t { Curve, Table, Middle };
 enum class Tile : uint8_t { None, Brightness, Turn, Style, Network, Update, Close };
 
@@ -12,6 +12,7 @@ struct App {
   // Where to go back to if it was no run.
   Page before;
   uint8_t turned;
+  // The last tap or turn of the roller, or when the idle screen came on.
   uint32_t touchedAt;
 };
 

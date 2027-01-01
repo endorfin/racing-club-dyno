@@ -68,6 +68,8 @@ Die Rolle muss frei laufen: Schubs sie ohne Auto mit dem Finger an, sie sollte n
 
 Ein Tipp auf das Ergebnis wechselt zwischen Kurve, Tabelle und Median. Im Startbildschirm öffnet ein Tipp das Menü mit Darstellung (Kurve oder Tacho), Helligkeit, Ausrichtung und WLAN.
 
+Passiert eine Minute lang nichts, erscheint das Logo. Ein Tipp oder eine Drehung der Rolle holt den Startbildschirm zurück, du kannst auch direkt Vollgas geben.
+
 ## Im Racing Club
 
 In der Garage öffnest du beim Auto das Menü und darin „Leistungsprüfstand“. „Messung starten“ verbindet den Prüfstand per Bluetooth; Kurve und Tacho laufen live mit, danach speicherst du die Messung beim Auto. Das geht mit Chrome oder Edge, auf iPhone und iPad mit der App Bluefy.
@@ -165,7 +167,7 @@ Nach jedem Versuch schreibt das Board Zeiten, Impulse und Kurve auf die serielle
 | `src/bluetooth.*`, `src/live.*`                           | Verbindung zum Racing Club und was er live bekommt      |
 | `src/network.*`, `src/web.*`, `src/device.*`, `page.html` | WLAN und Seite des Prüfstands                           |
 | `src/update.*`                                            | signierte Updates mit Rückfall auf die alte Version     |
-| `src/fonts.h`                                             | erzeugt von `tools/assets.py`                           |
+| `src/fonts.h`, `src/logo.h`                               | erzeugt von `tools/assets.py`                           |
 | `site/`                                                   | Flash-Seite, lokal mit `python3 firmware/serve-site.py` |
 
 Während eines Versuchs nimmt die Geräteseite nichts an, WLAN und Updates warten: Schreiben in den Flash und die Suche nach WLANs kosten Impulse. Neben Bluetooth reicht der Speicher nicht für eine sichere Verbindung: Für die Suche nach Updates schaltet der Prüfstand Bluetooth für ein paar Sekunden ab und misst so lange nicht. Er sucht nur, wenn GitHub erreichbar und der Racing Club nicht verbunden ist. Das Einrichtungs-WLAN nimmt Bluetooth die Antenne weg und öffnet sich dann nur, wenn am Gerät jemand die WLAN-Seite aufruft.

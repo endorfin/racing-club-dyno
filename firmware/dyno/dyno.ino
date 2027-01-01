@@ -121,7 +121,7 @@ static const char *after(const char *line, const char *command) {
 static void restartMeter() {
   meterBegin(meter, settings.gauge);
   session = {};
-  app = {};
+  app = {Page::Ready, Page::Ready, 0, millis()};
 }
 
 static void answer(const char *text, bool bluetooth) {
@@ -325,7 +325,8 @@ void loop() {
     networkLoop(deviceWatched(), !bluetoothConnected() || app.page == Page::Network);
     publish();
   }
-  updateLoop(driving, !driving && app.page == Page::Ready && !demoRunning() && !bluetoothConnected());
+  bool quiet = app.page == Page::Ready || app.page == Page::Idle;
+  updateLoop(driving, quiet && !driving && !demoRunning() && !bluetoothConnected());
   followUpdate();
   if (millis() > LOGO_MS && millis() - frameAt >= FRAME_MS) {
     frameAt = millis();
@@ -333,7 +334,8 @@ void loop() {
                  settings.brightness, "Version " VERSION,
                  {settings.ssid.c_str(), networkIp(), networkSetupName(), networkSetupPassword(), SETUP_ADDRESS,
                   networkGuest()},
-                 {updateOffer(), updateMissed(), updateBusy() ? updateProgress() : -1, updateLooking()}};
+                 {updateOffer(), updateMissed(), updateBusy() ? updateProgress() : -1, updateLooking()},
+                 millis() - app.touchedAt};
     displayRender(view);
     frameTook = millis() - frameAt;
   }

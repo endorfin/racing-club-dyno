@@ -38,6 +38,8 @@ struct View {
   const char *version;
   Wifi wifi;
   Offer offer;
+  // Milliseconds since the idle screen came on.
+  uint32_t idle;
 };
 
 void screensBegin();

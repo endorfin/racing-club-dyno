@@ -287,7 +287,83 @@ static void pages() {
   tap(10, 10, 214000);
   CHECK(appSheet(app, session, Style::Curve) == Sheet::Middle && appSheet(app, session, Style::Dial) == Sheet::Middle);
   appFollow(app, meter, session, 275000);
+  CHECK(app.page == Page::Idle);
+}
+
+static void idling() {
+  static Session session;
+  session = {};
+  App app = {};
+  Drive drive;
+  fresh(drive);
+  auto follow = [&](uint32_t now) { return appFollow(app, meter, session, now); };
+  auto tap = [&](int y, bool offered, uint32_t now) { return appTap(app, session, 320, 240, 160, y, offered, now); };
+  auto turn = [&](const Speed &speed, double seconds, uint32_t now) {
+    bool finished = false;
+    for (auto &edge : drive.edges(speed, seconds)) {
+      meterEdge(meter, edge.at, edge.level);
+      finished |= follow(now);
+    }
+    meterIdle(meter, 600000);
+    return finished | follow(now);
+  };
+  follow(59000);
   CHECK(app.page == Page::Ready);
+  follow(61000);
+  CHECK(app.page == Page::Idle && app.touchedAt == 61000);
+  // The first tap only brings the start screen back.
+  CHECK(tap(100, false, 70000) == Tile::None && app.page == Page::Ready);
+  follow(129000);
+  CHECK(app.page == Page::Ready);
+  follow(131000);
+  CHECK(app.page == Page::Idle);
+  // The bar with the update is a button here as well.
+  CHECK(tap(230, true, 140000) == Tile::Update);
+  follow(201000);
+  CHECK(app.page == Page::Idle);
+  // Putting the car onto the roller wakes it up for another minute.
+  CHECK(!turn([](double t) { return t < 0.4 ? 15 : 0; }, 1, 300000) && app.page == Page::Ready);
+  follow(359000);
+  CHECK(app.page == Page::Ready);
+  follow(361000);
+  CHECK(app.page == Page::Idle);
+  // The search for updates keeps the meter from measuring, but nobody is there.
+  meterPause(meter);
+  follow(362000);
+  CHECK(app.page == Page::Idle);
+  meterIdle(meter, 600000);
+  // Full throttle straight away counts like any other run.
+  CHECK(turn(car(262, 3), 20, 400000) && app.page == Page::Result && session.count == 1);
+  follow(461000);
+  CHECK(app.page == Page::Idle);
+  tap(100, false, 470000);
+  tap(100, false, 471000);
+  CHECK(app.page == Page::Menu);
+  follow(492000);
+  CHECK(app.page == Page::Ready);
+  follow(532000);
+  CHECK(app.page == Page::Idle);
+  // The result stays for as long as the throttle is held, and a minute longer.
+  for (auto &edge : drive.edges(car(262, 3), 20)) {
+    meterEdge(meter, edge.at, edge.level);
+    follow(600000);
+  }
+  CHECK(app.page == Page::Result && meter.motion == Motion::Rolling);
+  follow(700000);
+  CHECK(app.page == Page::Result);
+  meterIdle(meter, 600000);
+  follow(759000);
+  CHECK(app.page == Page::Result);
+  follow(761000);
+  CHECK(app.page == Page::Idle);
+  // The WLAN closes after its five minutes, no matter what the roller does, and the dial starts from zero.
+  tap(100, false, 800000);
+  tap(100, false, 800000);
+  CHECK(tap(200, false, 800000) == Tile::Network && app.page == Page::Network);
+  turn([](double t) { return t < 0.4 ? 15 : 0; }, 1, 1000000);
+  CHECK(app.page == Page::Network);
+  follow(1101000);
+  CHECK(app.page == Page::Idle && app.touchedAt == 1101000);
 }
 
 static void demonstration() {
@@ -521,6 +597,8 @@ static void network(const char *out, const Session &session) {
   with("a-offer-progress", Page::Ready, Style::Curve, online, {"0.3.0", false, 42});
   with("a-looking-curve", Page::Ready, Style::Curve, online, looking);
   with("a-looking-dial", Page::Ready, Style::Dial, online, looking);
+  with("d-idle-offer", Page::Idle, Style::Curve, online, offer);
+  with("d-idle-looking", Page::Idle, Style::Curve, online, looking);
   with("b-menu-offer", Page::Menu, Style::Curve, online, offer);
   with("b-menu-alone", Page::Menu, Style::Dial, alone, none);
   with("b-menu-joining", Page::Menu, Style::Dial, joining, none);
@@ -575,6 +653,13 @@ static void screens(const char *out) {
   shoot(out, "8-middle", viewOf(Page::Result, Sheet::Middle, Style::Curve, third));
   shoot(out, "8-quick", viewOf(Page::Result, Sheet::Curve, Style::Curve, quick));
   both("9-menu", Page::Menu, Sheet::Curve, none);
+  for (int seconds : {0, 2, 5}) {
+    char name[20];
+    snprintf(name, sizeof name, "d-idle-%d", seconds);
+    View view = viewOf(Page::Idle, Sheet::Curve, Style::Curve, first);
+    view.idle = seconds * 1000;
+    shoot(out, name, view);
+  }
   network(out, first);
 }
 
@@ -587,6 +672,7 @@ int main(int count, char **arguments) {
   noRun();
   measurement();
   pages();
+  idling();
   demonstration();
   live();
   interrupted();

@@ -1,6 +1,6 @@
 # Leistungsprüfstand
 
-Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle, eine Lichtschranke zählt ihre Drehung, und das Display zeigt Tempo, Kurve und Zeiten. Gebaut für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de).
+Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle, eine Gabellichtschranke zählt ihre Drehung, und das Display zeigt Tempo, Kurve und Zeiten. Gebaut für den [Carrera Hybrid Racing Club](https://carrera-hybrid-racing-club.de).
 
 ![Bereit, laufender Versuch und Ergebnis als Kurve, darunter der laufende Versuch als Tacho, die Zeiten als Tabelle und der Median aus drei Versuchen](docs/screens.png)
 
@@ -18,9 +18,9 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 > [!IMPORTANT]
 > Nimm für diese Firmware ein eigenes Display und lass das Original unverändert: Das Aufspielen löscht die Firmware von DesignLab. Dieses Projekt gehört nicht zu DesignLab.
 
-Die Lichtschranke steckt in der Buchse `CN1`:
+Die Gabellichtschranke steckt in der Buchse `CN1`:
 
-| `CN1`  | Lichtschranke                    |
+| `CN1`  | Gabellichtschranke               |
 | ------ | -------------------------------- |
 | `GND`  | `GND`                            |
 | `IO22` | `D0`, das Signal für die Messung |
@@ -112,7 +112,7 @@ Nach jedem Versuch schreibt das Board Zeiten, Impulse und Kurve auf die serielle
 | `CMD_DEMO`                           | Versuche ohne Auto, bis `CMD_CLEAR` kommt                                                                                            |
 | `CMD_CLEAR`                          | Versuche verwerfen                                                                                                                   |
 | `CMD_EDGES:<1\|0>`                   | jede Flanke mitschreiben: Mikrosekunden seit der letzten und der neue Zustand; so entstanden die Läufe in `test/runs/`               |
-| `CMD_SENSOR`                         | Zustand der Lichtschranke                                                                                                            |
+| `CMD_SENSOR`                         | Zustand der Gabellichtschranke                                                                                                       |
 | `CMD_STYLE:<curve\|dial>`            | Darstellung                                                                                                                          |
 | `CMD_TAP:<x>,<y>`                    | Tipp auf das Display                                                                                                                 |
 | `CMD_MEMORY`                         | freier Speicher                                                                                                                      |
@@ -122,7 +122,7 @@ Nach jedem Versuch schreibt das Board Zeiten, Impulse und Kurve auf die serielle
 
 | Datei                                                     | Aufgabe                                                 |
 | --------------------------------------------------------- | ------------------------------------------------------- |
-| `src/pulses.*`                                            | Flanken der Lichtschranke mit Zeitstempel der Hardware  |
+| `src/pulses.*`                                            | Flanken der Gabellichtschranke mit Zeitstempel der Hardware |
 | `src/meter.*`                                             | Messkern: aus Flanken werden Tempo, Kurve und Zeiten    |
 | `src/session.*`                                           | Versuche, Median und Streuung                           |
 | `src/app.*`, `src/screens.*`                              | Seiten und Bildschirme                                  |

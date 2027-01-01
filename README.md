@@ -16,7 +16,7 @@ Misst, wie ein Carrera-Hybrid-Auto beschleunigt: Das Auto fährt auf einer Rolle
 - einen Computer mit Chrome oder Edge, nur zum Aufspielen
 
 > [!IMPORTANT]
-> Nimm für diese Firmware ein eigenes Display und lass das Original unverändert: Das Aufspielen löscht die Firmware von DesignLab. Dieses Projekt gehört nicht zu DesignLab.
+> Nimm für diese Firmware ein eigenes Display und lass das Original unverändert: Das Aufspielen löscht die Firmware von DesignLab. Willst du trotzdem das Original nehmen, [sichere es vorher](#original-sichern-und-wiederherstellen). Dieses Projekt gehört nicht zu DesignLab.
 
 Die Gabellichtschranke steckt in der Buchse `CN1`:
 
@@ -28,6 +28,33 @@ Die Gabellichtschranke steckt in der Buchse `CN1`:
 | `3.3V` | `VCC`                            |
 
 Zum ersten Aufspielen öffnest du die [Flash-Seite](https://endorfin.github.io/racing-club-dyno/) in Chrome oder Edge. Danach bekommt der Prüfstand Updates über sein WLAN.
+
+## Original sichern und wiederherstellen
+
+`backup.sh` liest den ganzen Speicher des Boards aus und spielt ihn später wieder zurück. Es läuft unter macOS und Linux und braucht [esptool](https://docs.espressif.com/projects/esptool/) ab Version 5:
+
+```bash
+pipx install esptool
+git clone https://github.com/endorfin/racing-club-dyno.git
+cd racing-club-dyno
+```
+
+Schließ das Board per USB an, **bevor** du diese Firmware aufspielst, und sichere es:
+
+```bash
+./backup.sh
+```
+
+Das dauert gut sechs Minuten. Danach liegt die Sicherung in `backups/`, benannt nach der MAC-Adresse des Boards, und ist mit dem Board verglichen. So kommt sie zurück:
+
+```bash
+./backup.sh restore
+```
+
+Das überschreibt alles auf dem Board, auch die Einstellungen dieser Firmware. Das Skript schreibt eine Sicherung nur auf das Board, von dem sie stammt. Bricht es ab, starte es einfach noch einmal.
+
+> [!WARNING]
+> Gib die Sicherung nicht weiter: Sie enthält die Firmware von DesignLab mit deiner Lizenz und vielleicht dein WLAN-Passwort. Heb eine Kopie außerhalb dieses Ordners auf, zusammen mit der Datei `.sha256`.
 
 ## Messen
 

@@ -62,6 +62,23 @@ static void accuracy() {
   }
 }
 
+static void matchedRoller() {
+  Drive drive;
+  drive.gauge.roller = 19.76f;
+  Speed speed = car(260, 2.96);
+  std::vector<Drive::Edge> edges = drive.edges(speed, 18);
+  Drive assumed;
+  fresh(assumed);
+  CHECK(give(meter, edges));
+  long shown = lroundf(meter.result.figures.top), real = lround(speed(secondsOf(meter.result)));
+  CHECK(real - shown == 10);
+  assumed.gauge.roller = assumed.gauge.roller * real / shown;
+  fresh(assumed);
+  CHECK(give(meter, edges));
+  CHECK(fabs(meter.result.figures.top - speed(secondsOf(meter.result))) < 1);
+  for (int i = 0; i < TARGETS; i++) CHECK(off(i, speed) < 0.03);
+}
+
 // A slit that is not seen or seen twice must not shift the others.
 static void lostPulses() {
   Drive drive;
@@ -563,6 +580,7 @@ static void screens(const char *out) {
 
 int main(int count, char **arguments) {
   accuracy();
+  matchedRoller();
   lostPulses();
   realRuns("test/runs");
   aborted();

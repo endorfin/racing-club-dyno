@@ -63,6 +63,7 @@
         background-attachment: fixed;
       }
       h1,
+      h2,
       p,
       ul {
         margin: 0;
@@ -74,6 +75,16 @@
         line-height: 1.15;
         letter-spacing: -0.02em;
         text-wrap: balance;
+      }
+      h2 {
+        font-size: 1rem;
+        font-weight: 600;
+      }
+      hr {
+        width: 100%;
+        margin: 0.5rem 0 0;
+        border: 0;
+        border-top: 1px solid var(--line);
       }
       svg {
         flex: none;
@@ -403,6 +414,51 @@
       .amount input {
         width: 6rem;
       }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(8.25rem, 1fr));
+        gap: 1rem 0.75rem;
+        align-items: end;
+      }
+      .resettable {
+        position: relative;
+        display: flex;
+      }
+      .resettable input {
+        appearance: textfield;
+      }
+      .resettable input::-webkit-inner-spin-button {
+        display: none;
+      }
+      .resettable button {
+        position: absolute;
+        inset: 0 0 0 auto;
+        display: grid;
+        place-items: center;
+        width: 2.5rem;
+        padding: 0;
+        color: var(--mute);
+        background: none;
+      }
+      .resettable button:hover:not(:disabled) {
+        color: var(--ink);
+        opacity: 1;
+      }
+      .resettable svg {
+        width: 1.125rem;
+        height: 1.125rem;
+      }
+      .note {
+        padding: 0.75rem 0.875rem;
+        border-radius: 0.875rem;
+        font-size: 0.9375rem;
+        color: var(--green);
+        background: var(--green-soft);
+      }
+      .note.bad {
+        color: var(--amber);
+        background: var(--amber-soft);
+      }
       .level output {
         min-width: 3rem;
         text-align: right;
@@ -590,19 +646,83 @@
           aria-labelledby="tab-roller"
           hidden
         >
-          <div>
-            <label for="roller">Durchmesser</label>
-            <div class="amount">
-              <input id="roller" type="number" min="5" max="100" step="0.01" inputmode="decimal" />
-              <span class="mute">mm</span>
+          <div class="pair">
+            <div>
+              <label for="roller">Durchmesser</label>
+              <div class="amount">
+                <div class="resettable">
+                  <input
+                    id="roller"
+                    type="number"
+                    min="5"
+                    max="100"
+                    step="0.01"
+                    inputmode="decimal"
+                  />
+                  <button
+                    id="roller-reset"
+                    type="button"
+                    aria-label="Auf 19 mm zurücksetzen"
+                    title="Auf 19 mm zurücksetzen"
+                    hidden
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5" />
+                    </svg>
+                  </button>
+                </div>
+                <span class="mute">mm</span>
+              </div>
+            </div>
+            <div>
+              <label for="slits">Schlitze der Scheibe</label>
+              <div class="amount">
+                <input id="slits" type="number" min="2" max="48" step="1" inputmode="numeric" />
+              </div>
             </div>
           </div>
-          <div>
-            <label for="slits">Schlitze der Scheibe</label>
-            <div class="amount">
-              <input id="slits" type="number" min="2" max="48" step="1" inputmode="numeric" />
+          <hr />
+          <form id="match" class="stack">
+            <div>
+              <h2>Mit der Carrera-App abgleichen</h2>
+              <p class="mute">
+                Fahr dasselbe Auto auf der Bahn und hier mit Vollgas, bis der Versuch von selbst
+                endet. Trag beide Werte ein.
+              </p>
             </div>
-          </div>
+            <div class="pair">
+              <div>
+                <label for="top-app">Max Speed in der App</label>
+                <div class="amount">
+                  <input
+                    id="top-app"
+                    type="number"
+                    min="1"
+                    step="any"
+                    inputmode="decimal"
+                    required
+                  />
+                  <span class="mute">km/h</span>
+                </div>
+              </div>
+              <div>
+                <label for="top-dyno">Spitze am Prüfstand</label>
+                <div class="amount">
+                  <input
+                    id="top-dyno"
+                    type="number"
+                    min="1"
+                    step="any"
+                    inputmode="decimal"
+                    required
+                  />
+                  <span class="mute">km/h</span>
+                </div>
+              </div>
+            </div>
+            <button id="match-save" disabled>Abgleichen</button>
+            <p id="match-note" class="note" aria-live="polite" hidden></p>
+          </form>
         </section>
 
         <section id="wifi-panel" class="card" role="tabpanel" aria-labelledby="tab-wifi" hidden>
@@ -659,6 +779,7 @@
       const tabs = [at('tab-display'), at('tab-roller'), at('tab-wifi')]
       const choices = [...document.querySelectorAll('[data-set]')]
       const numbers = [at('roller'), at('slits')]
+      const usualRoller = 19
       const inSetup = location.hostname === '192.168.4.1'
       let restarting = false
       let saved = false
@@ -666,6 +787,7 @@
       let version = ''
       let updating = false
       let sliding = false
+      let measuredWith = 0
 
       async function post(path, values) {
         const answer = await fetch(path, {
@@ -757,6 +879,33 @@
         for (const field of numbers) {
           field.dataset.given = status[field.id]
           if (document.activeElement !== field) field.value = status[field.id]
+        }
+        at('roller-reset').hidden = status.roller === usualRoller
+      }
+
+      function matchNote(text, bad = false) {
+        at('match-note').hidden = !text
+        at('match-note').classList.toggle('bad', bad)
+        write('match-note', text)
+      }
+
+      async function match() {
+        const { min, max } = at('roller')
+        const exact = (measuredWith * at('top-app').value) / at('top-dyno').value
+        const roller = Math.round(exact * 100) / 100
+        if (roller < min || roller > max)
+          return matchNote('Die Werte passen nicht zusammen. Prüf beide noch einmal.', true)
+        at('match-save').disabled = true
+        try {
+          await post('/settings', { roller })
+          at('match').reset()
+          const shown = roller.toLocaleString('de', { minimumFractionDigits: 2 })
+          matchNote('Abgeglichen. Der Durchmesser steht jetzt auf ' + shown + ' mm.')
+          at('roller').value = roller
+          setTimeout(refresh, 500)
+        } catch {
+          at('match-save').disabled = false
+          matchNote('Das hat nicht geklappt. Während eines Versuchs geht es nicht.', true)
         }
       }
 
@@ -872,10 +1021,24 @@
           const { min, max, step, value, dataset } = field
           const wanted = Math.min(max, Math.max(min, value || dataset.given))
           field.value = step === '1' ? Math.round(wanted) : wanted
+          matchNote('')
           post('/settings', { [field.id]: Number(field.value) })
             .then(refresh)
             .catch(() => {})
         }
+      }
+      at('roller-reset').onclick = (event) => {
+        matchNote('')
+        act(event.currentTarget, '/settings', { roller: usualRoller })
+      }
+      at('match').oninput = () => {
+        matchNote('')
+        measuredWith = at('roller').dataset.given
+        at('match-save').disabled = !at('match').checkValidity()
+      }
+      at('match').onsubmit = (event) => {
+        event.preventDefault()
+        match()
       }
       at('install').onclick = (event) => act(event.target, '/update', {})
       at('scan').onclick = scan

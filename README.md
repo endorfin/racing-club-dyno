@@ -79,7 +79,15 @@ Messen geht ohne WLAN. Es ist für die Seite des Prüfstands und für Updates da
 1. Im Menü auf „WLAN einrichten“ tippen, den Code mit dem Handy scannen und verbinden. Manche Handys öffnen die Seite des Prüfstands dann von selbst, beim iPhone öffnest du Safari.
 2. Dort das eigene WLAN eintragen. Der Prüfstand startet neu und zeigt seine neue Adresse, wieder mit einem Code. Später stehen beide im Menü.
 
-Auf der Seite stellst du auch Durchmesser und Schlitze deiner Rolle ein. Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“. Das WLAN trägst du dann über die Flash-Seite ein.
+Auf der Seite stellst du auch Durchmesser und Schlitze deiner Rolle ein. Zeigt der Prüfstand eine andere Spitze als die Carrera-App, gleichst du ihn dort ab:
+
+1. Prüfen, ob die Rolle frei läuft. Bremst sie das Auto, hilft kein Abgleich.
+2. Dasselbe Auto auf der Bahn und auf der Rolle mit Vollgas fahren. Auf der Rolle nicht loslassen, bis der Versuch von selbst endet, sonst ist die Spitze zu niedrig.
+3. Auf der Seite unter „Rolle“ beide Werte eintragen und auf „Abgleichen“ tippen.
+
+Der Prüfstand rechnet daraus den Durchmesser neu aus. Der Pfeil im Feld „Durchmesser“ stellt die üblichen 19 mm wieder ein. Jede Änderung an Durchmesser oder Schlitzen verwirft die bisherigen Versuche.
+
+Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“. Das WLAN trägst du dann über die Flash-Seite ein.
 
 Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Das dauert ein paar Sekunden; solange unten „Sucht nach Updates“ steht, misst er nicht. Gibt es eine neue Version, steht dort ein gelber Knopf zum Installieren. Das dauert etwa eine Minute, auch dabei misst er nicht.
 

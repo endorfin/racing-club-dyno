@@ -13,6 +13,9 @@ void updateGiveMemory();
 bool updateLooking();
 // The newer version that can be installed, empty without one and while it looks for the next.
 const char *updateOffer();
+// Whether the display should ask for it: not after updatePostpone(), until the next search has found it again.
+bool updateAsks();
+void updatePostpone();
 // The last attempt to install it since the start did not work.
 bool updateMissed();
 int updateProgress();

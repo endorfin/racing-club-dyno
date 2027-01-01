@@ -120,7 +120,6 @@ def cropped(shapes, wide, high):
 
 
 logos = {
-    'landscape': drawn(LOGO, 272),
     'dyno': cropped(f'<path transform="translate(23 2) scale({250 / LOGO_WIDE})" d="{MARK}"/>'
                     + rubik('DYNO', 8, 75, 18, 3.5), 100, 80),
     'name': cropped(f'<path transform="scale({300 / LOGO_WIDE})" d="{NAME}"/>', 300, 62),

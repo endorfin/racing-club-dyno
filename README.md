@@ -68,7 +68,7 @@ Die Rolle muss frei laufen: Schubs sie ohne Auto mit dem Finger an, sie sollte n
 
 Ein Tipp auf das Ergebnis wechselt zwischen Kurve, Tabelle und Median. Der Knopf oben rechts öffnet das Menü: Dort schaltest du zwischen Kurve und Tacho um, verwirfst den letzten Versuch oder beginnst eine neue Messreihe. Unter „Einstellungen“ stehen Helligkeit, Ausrichtung und WLAN. Während eines Versuchs kannst du ihn im Menü abbrechen, er zählt dann nicht.
 
-Passiert eine Minute lang nichts, erscheint das Logo. Ein Tipp oder eine Drehung der Rolle holt den Startbildschirm zurück, du kannst auch direkt Vollgas geben.
+Nach dem Einschalten läuft das Logo einmal durch, und nach einer Minute ohne Bedienung erscheint es wieder. Ein Tipp oder eine Drehung der Rolle holt den Startbildschirm, du kannst auch direkt Vollgas geben.
 
 ## Im Racing Club
 
@@ -91,7 +91,7 @@ Der Prüfstand rechnet daraus den Durchmesser neu aus. Der Pfeil im Feld „Durc
 
 Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“. Das WLAN trägst du dann über die Flash-Seite ein.
 
-Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Das dauert ein paar Sekunden; solange unten „Sucht nach Updates“ steht, misst er nicht. Gibt es eine neue Version, steht dort ein gelber Knopf zum Installieren. Das dauert etwa eine Minute, auch dabei misst er nicht.
+Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Das dauert ein paar Sekunden; solange unten „Sucht nach Updates“ steht, misst er nicht. Gibt es eine neue Version, fragt er auf dem Display, ob er sie installieren soll. Das dauert etwa eine Minute, auch dabei misst er nicht. „Später“ blendet die Frage bis zur nächsten Suche aus; installieren kannst du trotzdem jederzeit in den Einstellungen.
 
 ## So wird gemessen
 

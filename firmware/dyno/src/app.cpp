@@ -7,6 +7,7 @@
 #define IDLE_MS (60 * 1000UL)
 #define MENU_MS (20 * 1000UL)
 #define WIFI_MS (5 * 60 * 1000UL)
+#define CARD_MS 1000
 
 static int sheetsOf(const Session &session) { return session.count > 1 && session.number ? 3 : 2; }
 
@@ -16,10 +17,20 @@ static bool isOpened(Page page) {
 }
 
 static uint32_t staysFor(Page page) {
+  if (page == Page::Start) return SWEEP_MS;
   return page == Page::Network ? WIFI_MS : isOpened(page) ? MENU_MS : IDLE_MS;
 }
 
+static bool isLogo(Page page) { return page == Page::Start || page == Page::Idle; }
+
 bool appRunning(const App &app) { return app.page == Page::Running || app.page == Page::RunMenu; }
+
+static void show(App &app, Page page, Page home, uint32_t now) {
+  app.page = page;
+  app.home = home;
+  app.turned = 0;
+  app.touchedAt = now;
+}
 
 static void goReady(App &app) { app.page = app.home = Page::Ready; }
 static void goBack(App &app) { app.page = app.page == Page::RunMenu ? Page::Running : app.home; }
@@ -27,29 +38,37 @@ static void goBack(App &app) { app.page = app.page == Page::RunMenu ? Page::Runn
 bool appFollow(App &app, Meter &meter, Session &session, uint32_t now) {
   if (meterFinished(meter)) {
     sessionAdd(session, meter.result);
-    app = {Page::Result, Page::Result, 0, now};
+    show(app, Page::Result, Page::Result, now);
     return true;
   }
-  // The search for updates pauses the meter, which shows as rolling too and must not wake the idle screen.
-  bool turning = app.page == Page::Idle ? meter.motion == Motion::Run : meter.motion != Motion::Rest;
+  // The search for updates pauses the meter, which shows as rolling too and must not end the logo.
+  bool turning = isLogo(app.page) ? meter.motion == Motion::Run : meter.motion != Motion::Rest;
   if (turning && !isOpened(app.page)) {
     app.touchedAt = now;
-    if (app.page == Page::Idle) app.page = Page::Ready;
+    if (isLogo(app.page)) app.page = Page::Ready;
   }
   bool running = meter.motion == Motion::Run && (meter.speed >= SHOWN_SPEED || appRunning(app));
   if (running != appRunning(app)) app.page = running ? Page::Running : app.home;
   if (app.page == Page::Idle || now - app.touchedAt <= staysFor(app.page)) return false;
   if (isOpened(app.page) && app.page != Page::Network) goBack(app);
-  else app = {Page::Idle, Page::Ready, 0, now};
+  else show(app, app.page == Page::Start ? Page::Ready : Page::Idle, Page::Ready, now);
   return false;
 }
 
-Tile appTap(App &app, Meter &meter, Session &session, int width, int height, int x, int y, bool offered, uint32_t now) {
+void appWatchCard(App &app, const Offer &offer, uint32_t now) {
+  bool covered = offer.asks && (app.page == Page::Ready || app.page == Page::Idle);
+  if (!covered) app.uncoveredAt = now;
+}
+
+Tile appTap(App &app, Meter &meter, Session &session, int width, int height, int x, int y, const Offer &offer,
+            uint32_t now) {
   app.touchedAt = now;
-  bool idle = app.page == Page::Idle;
-  if (idle) app.page = Page::Ready;
-  if (app.page == Page::Ready && offered && offerTapped(height, y)) return Tile::Update;
-  if (idle) return Tile::None;
+  bool logo = isLogo(app.page);
+  if (logo) app.page = Page::Ready;
+  if (app.page == Page::Ready && offer.asks) {
+    return now - app.uncoveredAt > CARD_MS ? cardTile(width, height, x, y) : Tile::None;
+  }
+  if (logo) return Tile::None;
   Tile tile = Tile::None;
   switch (app.page) {
     case Page::Ready:
@@ -100,7 +119,7 @@ Tile appTap(App &app, Meter &meter, Session &session, int width, int height, int
     default:
       break;
   }
-  return tile == Tile::Update && !offered ? Tile::None : tile;
+  return tile == Tile::Update && !offer.version[0] ? Tile::None : tile;
 }
 
 Sheet appSheet(const App &app, const Session &session, Style style) {

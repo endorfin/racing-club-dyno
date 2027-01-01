@@ -24,7 +24,6 @@
 // A barrier that flickers without end must not hold up the loop.
 #define EDGES_MAX 2000
 #define FRAME_MS 50
-#define LOGO_MS 1500
 #define JOINING 0x4A4F494E
 
 static Settings settings;
@@ -97,6 +96,9 @@ static void change(Tile tile) {
     case Tile::Update:
       updateInstall();
       return;
+    case Tile::Later:
+      updatePostpone();
+      return;
     case Tile::Cancel:
     case Tile::Discard:
     case Tile::Clear:
@@ -108,9 +110,14 @@ static void change(Tile tile) {
   settingsSave(settings);
 }
 
+static Offer offerNow() {
+  const char *version = updateOffer();
+  return {version, updateMissed(), updateBusy() ? updateProgress() : -1, updateLooking(), version[0] && updateAsks()};
+}
+
 static void tap(int x, int y) {
   if (updateBusy()) return;
-  change(appTap(app, meter, session, displayWidth(), displayHeight(), x, y, updateOffer()[0], millis()));
+  change(appTap(app, meter, session, displayWidth(), displayHeight(), x, y, offerNow(), millis()));
 }
 
 static void followTouch() {
@@ -126,7 +133,7 @@ static const char *after(const char *line, const char *command) {
 static void restartMeter() {
   meterBegin(meter, settings.gauge);
   session = {};
-  app = {Page::Ready, Page::Ready, 0, millis()};
+  app = {Page::Ready, Page::Ready, 0, millis(), millis()};
 }
 
 static void answer(const char *text, bool bluetooth) {
@@ -294,13 +301,26 @@ static void publish() {
   deviceWrite(snapshot);
 }
 
+static void render() {
+  frameAt = millis();
+  View view = {0, 0, app.page, appSheet(app, session, settings.style), settings.style, &meter, &session,
+               settings.brightness, "Version " VERSION,
+               {settings.ssid.c_str(), networkIp(), networkSetupName(), networkSetupPassword(), SETUP_ADDRESS,
+                networkGuest()},
+               offerNow(), millis() - app.touchedAt, millis()};
+  displayRender(view);
+  frameTook = millis() - frameAt;
+}
+
 void setup() {
   Serial.begin(115200);
   printf("\r\ndyno %s\r\n", VERSION);
   settingsLoad(settings);
-  if (joining == JOINING) app.page = Page::Network;
+  app.page = joining == JOINING ? Page::Network : Page::Start;
   joining = 0;
   displayBegin(settings);
+  app.touchedAt = millis();
+  render();
   touchBegin();
   meterBegin(meter, settings.gauge);
   printf("sensor: %s, roller %.1f mm, %u slits\r\n", pulsesBegin() ? "ready" : "not available", settings.gauge.roller,
@@ -310,6 +330,8 @@ void setup() {
   networkBegin(settings.ssid, settings.password, HOSTNAME, saveNetwork);
   webBegin(VERSION);
   updateBegin(VERSION);
+  // The logo stood still during all this, now it starts to move.
+  app.touchedAt = millis();
 }
 
 void loop() {
@@ -321,6 +343,7 @@ void loop() {
     liveResult(live);
   }
   tellRacingClub();
+  appWatchCard(app, offerNow(), millis());
   followTouch();
   bool driving = meter.motion == Motion::Run;
   deviceBusy(driving);
@@ -333,16 +356,6 @@ void loop() {
   bool quiet = app.page == Page::Ready || app.page == Page::Idle;
   updateLoop(driving, quiet && !driving && !demoRunning() && !bluetoothConnected());
   followUpdate();
-  if (millis() > LOGO_MS && millis() - frameAt >= FRAME_MS) {
-    frameAt = millis();
-    View view = {0, 0, app.page, appSheet(app, session, settings.style), settings.style, &meter, &session,
-                 settings.brightness, "Version " VERSION,
-                 {settings.ssid.c_str(), networkIp(), networkSetupName(), networkSetupPassword(), SETUP_ADDRESS,
-                  networkGuest()},
-                 {updateOffer(), updateMissed(), updateBusy() ? updateProgress() : -1, updateLooking()},
-                 millis() - app.touchedAt};
-    displayRender(view);
-    frameTook = millis() - frameAt;
-  }
+  if (millis() - frameAt >= FRAME_MS) render();
   delay(1);
 }

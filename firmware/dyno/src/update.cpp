@@ -19,6 +19,8 @@
 
 #define TRIAL_KEEP_MS (60 * 1000UL)
 #define TRIAL_END_MS (300 * 1000UL)
+// Longer than SWEEP_MS: while the logo of the start runs, a search would be put off by BUSY_MS.
+#define FIRST_MS (10 * 1000)
 #define NETWORK_MS (5 * 1000)
 #define LOOK_MS (24 * 60 * 60 * 1000)
 #define SOON_MS (30 * 1000)
@@ -39,6 +41,7 @@ static bool trial;
 static volatile bool quiet = true;
 static volatile bool looking;
 static volatile bool ready;
+static volatile bool postponed;
 
 // The bootloader keeps a new version on probation until updateLoop() accepts it.
 extern "C" bool verifyRollbackLater() { return true; }
@@ -197,6 +200,7 @@ static bool lookAlone() {
   looking = true;
   waitForMemory();
   bool looked = look();
+  if (looked) postponed = false;
   looking = false;
   return looked;
 }
@@ -231,7 +235,7 @@ static void install() {
 }
 
 static void work(void *unused) {
-  uint32_t wait = NETWORK_MS;
+  uint32_t wait = FIRST_MS;
   int misses = 0;
   for (;;) {
     // pdMS_TO_TICKS() overflows from 72 minutes on.
@@ -304,12 +308,15 @@ void updateInstall() {
   if (!available[0] || updateBusy()) return;
   progress = 0;
   ready = false;
+  postponed = false;
   state = LOADING;
   xTaskNotifyGive(worker);
 }
 
 bool updateLooking() { return looking; }
 const char *updateOffer() { return !looking && (state == IDLE || updateMissed()) ? available : ""; }
+bool updateAsks() { return updateOffer()[0] && !postponed; }
+void updatePostpone() { postponed = true; }
 bool updateMissed() { return state == FAILED && strcmp(available, abandoned) != 0; }
 int updateProgress() { return progress; }
 bool updateBusy() { return state == LOADING || state == RESTARTING; }

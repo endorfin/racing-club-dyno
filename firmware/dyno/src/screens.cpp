@@ -64,7 +64,12 @@ constexpr auto LEFT = lgfx::middle_left, CENTER = lgfx::middle_center, RIGHT = l
 #define MENU_GAP 4
 #define MENU_ROWS 4
 #define SETTINGS_FOOT 24
-#define NOTICE 26
+#define CARD_W 276
+#define CARD_H 144
+#define CARD_SPLIT 122
+#define CARD_BUTTONS 54
+#define CARD_EDGE 12
+#define CARD_GAP 8
 #define FIGURES_TOP 188
 #define FIGURES_HEIGHT 46
 
@@ -255,7 +260,7 @@ static bool better(float value, float before) { return !isnan(value) && !isnan(b
 // Whoever lifts too early has not found out how fast the car can go.
 static const char *topLabel(const Result &result) { return result.verdict == Verdict::Counts ? "Spitze" : "Erreicht"; }
 
-static void readyCurve(const Session &session, bool notice, bool waiting) {
+static void readyCurve(const Session &session, bool waiting) {
   const Result &last = session.last;
   bool any = session.hasLast;
   char attempt[16];
@@ -263,7 +268,7 @@ static void readyCurve(const Session &session, bool notice, bool waiting) {
   text(name20, waiting ? "Gleich bereit" : "Bereit", 8, 15, waiting ? MUTED : WHITE);
   besideMenu(attempt, WHITE);
   menuSign();
-  Chart chart = chartOf(38, notice ? 162 : 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
+  Chart chart = chartOf(38, 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
   grid(chart);
   gridNumbers(chart, -9);
   if (any) {
@@ -444,12 +449,12 @@ static void beside(int i, const char *label, float value, int places) {
   beside(i, label, number(content, sizeof content, value, places), !isnan(value));
 }
 
-static void readyDial(const Session &session, bool notice, bool waiting) {
+static void readyDial(const Session &session, bool waiting) {
   float last = session.hasLast ? session.last.figures.top : 0;
   text(label15, waiting ? "Gleich bereit" : "Bereit", 8, 14, waiting ? MUTED : WHITE);
   menuSign();
   dial(0, last, dialMax(last));
-  if (!notice && !waiting) text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
+  if (!waiting) text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
   char attempt[8];
   snprintf(attempt, sizeof attempt, "%d/%d", sessionNext(session), TRIES);
   beside(0, "Versuch", attempt, true);
@@ -472,21 +477,61 @@ static void runDial(const Meter &meter, const Session &session) {
 
 // Updates
 
-// A finger does not always meet the bar.
-bool offerTapped(int height, int y) { return y >= height - NOTICE - 10; }
-
-static void offerText(const Offer &offer, int middle, uint32_t color) {
-  char content[40];
-  snprintf(content, sizeof content, offer.missed ? "Update fehlgeschlagen. Nochmal?" : "Update %s installieren",
-           offer.version);
-  text(label15, content, width / 2, middle, color, CENTER);
+static void floating(int x, int y, int w, int h, int r, uint32_t color) {
+  if (!visible(y - 4, h + 8)) return;
+  band->fillSmoothRoundRect(x - 4, y - 4 - top, w + 8, h + 8, r + 4, BLACK);
+  band->fillSmoothRoundRect(x, y - top, w, h, r, color);
 }
 
-static void drawNotice(const Offer &offer) {
-  int middle = height - NOTICE / 2;
-  box(0, height - NOTICE, width, NOTICE, offer.looking ? TILE : YELLOW);
-  if (offer.looking) text(label15, "Sucht nach Updates", width / 2, middle, TEXT, CENTER);
-  else offerText(offer, middle, INK);
+static void drawLooking(uint32_t now) {
+  int x = width / 2 - 100, y = height - 54, middle = y + 17;
+  floating(x, y, 200, 34, 17, TILE);
+  float from = now % 1200 * 360 / 1200.0f;
+  if (visible(middle - 8, 17)) band->fillArc(x + 20, middle - top, 8, 5, from, from + 270, WHITE);
+  text(label15, "Sucht nach Updates", x + 38, middle, WHITE);
+}
+
+static void dim() {
+  uint16_t *pixels = (uint16_t *)band->getBuffer();
+  for (int i = 0; i < width * BAND; i++) {
+    // The band holds its pixels with their bytes swapped.
+    uint16_t pixel = __builtin_bswap16(pixels[i]);
+    pixels[i] = __builtin_bswap16((pixel >> 2 & 0x39E7) + (pixel >> 3 & 0x18E3));
+  }
+}
+
+static int cardButtonsTop(int height) { return (height + CARD_H) / 2 - CARD_EDGE - CARD_BUTTONS; }
+
+Tile cardTile(int width, int height, int x, int y) {
+  int left = (width - CARD_W) / 2;
+  if (x < left || x >= left + CARD_W) return Tile::None;
+  if (y < cardButtonsTop(height) - CARD_GAP / 2 || y >= (height + CARD_H) / 2) return Tile::None;
+  return x < left + CARD_SPLIT ? Tile::Later : Tile::Update;
+}
+
+static void cardButton(int x, int w, uint32_t color, Font &font, const char *label, uint32_t ink) {
+  int y = cardButtonsTop(height);
+  if (visible(y, CARD_BUTTONS)) band->fillSmoothRoundRect(x, y - top, w, CARD_BUTTONS, 8, color);
+  text(font, label, x + w / 2, y + CARD_BUTTONS / 2, ink, CENTER);
+}
+
+static void drawCard(const Offer &offer) {
+  const int left = (width - CARD_W) / 2, y = (height - CARD_H) / 2, around = CARD_EDGE + CARD_GAP / 2;
+  char title[32], more[40];
+  snprintf(title, sizeof title, offer.missed ? "Update fehlgeschlagen" : "Update %s", offer.version);
+  snprintf(more, sizeof more, offer.missed ? "Version %s nochmal laden?" : "Dauert etwa eine Minute", offer.version);
+  dim();
+  floating(left, y, CARD_W, CARD_H, 12, TILE);
+  text(name20, title, width / 2, y + 27, WHITE, CENTER);
+  text(label15, more, width / 2, y + 53, MUTED, CENTER);
+  cardButton(left + CARD_EDGE, CARD_SPLIT - around, STRONG, label15, "Später", WHITE);
+  cardButton(left + CARD_SPLIT + CARD_GAP / 2, CARD_W - CARD_SPLIT - around, YELLOW, name20,
+             offer.missed ? "Nochmal" : "Installieren", INK);
+}
+
+static void drawOver(const View &view) {
+  if (view.offer.looking) drawLooking(view.now);
+  if (view.offer.asks) drawCard(view.offer);
 }
 
 static void drawUpdate(int progress) {
@@ -659,8 +704,12 @@ static void drawSettings(const View &view) {
     text(label13, "Fertig", right, label, INK, CENTER);
   }
   int foot = height - SETTINGS_FOOT / 2 - 1;
-  if (view.offer.version[0]) offerText(view.offer, foot, YELLOW);
-  else text(label15, view.version, width / 2, foot, MUTED, CENTER);
+  const Offer &offer = view.offer;
+  if (!offer.version[0]) return text(label15, view.version, width / 2, foot, MUTED, CENTER);
+  char content[40];
+  snprintf(content, sizeof content, offer.missed ? "Update fehlgeschlagen. Nochmal?" : "Update %s installieren",
+           offer.version);
+  text(label15, content, width / 2, foot, YELLOW, CENTER);
 }
 
 // The WLAN
@@ -732,38 +781,33 @@ static void drawNetwork(const Wifi &wifi) {
   }
 }
 
+// The logo, when the board starts and while nobody is there
+
 // Four bits per pixel, white on black, straight out of the flash.
-static void bitmap(lgfx::LGFX_Sprite &into, int from, const uint8_t *bits, int x, int y, int w, int h) {
+static void bitmap(const uint8_t *bits, int x, int y, int w, int h) {
   for (int row = 0; row < h; row++) {
-    if (y + row < from || y + row >= from + BAND) continue;
+    if (!visible(y + row, 1)) continue;
     const uint8_t *line = bits + row * ((w + 1) / 2);
     for (int column = 0; column < w; column++) {
       int level = column & 1 ? line[column / 2] & 15 : line[column / 2] >> 4;
-      if (level) into.drawPixel(x + column, y + row - from, lgfx::color888(level * 17, level * 17, level * 17));
+      if (level) band->drawPixel(x + column, y + row - top, lgfx::color888(level * 17, level * 17, level * 17));
     }
   }
 }
 
-void screensLogo(lgfx::LGFX_Sprite &into, int from, int width, int height) {
-  bitmap(into, from, logo_landscape, (width - LOGO_LANDSCAPE_W) / 2, (height - LOGO_LANDSCAPE_H) / 2, LOGO_LANDSCAPE_W,
-         LOGO_LANDSCAPE_H);
-}
-
-// The idle screen
-
 // Full throttle, top speed for a moment, then the roller runs out.
-static float sweep(uint32_t idle) {
-  float seconds = idle % 9000 / 1000.0f;
+static float sweep(uint32_t since) {
+  float seconds = since % (SWEEP_MS + 1000) / 1000.0f;
   if (seconds < 5) return (1 - expf(-seconds / 1.3f)) / (1 - expf(-5 / 1.3f));
   float out = fminf(fmaxf(seconds - 6, 0) / 2, 1);
   return 1 - out * out * (3 - 2 * out);
 }
 
-static void drawIdle(uint32_t idle, bool notice) {
-  int x = width / 2, y = notice ? 82 : 94;
-  arc(x, y, 72, 10, sweep(idle));
-  bitmap(*band, top, logo_dyno, x - LOGO_DYNO_W / 2, y - 45, LOGO_DYNO_W, LOGO_DYNO_H);
-  bitmap(*band, top, logo_name, x - LOGO_NAME_W / 2, y + 71, LOGO_NAME_W, LOGO_NAME_H);
+static void drawLogo(uint32_t since, bool looking) {
+  int x = width / 2, y = 94;
+  arc(x, y, 72, 10, sweep(since));
+  bitmap(logo_dyno, x - LOGO_DYNO_W / 2, y - 45, LOGO_DYNO_W, LOGO_DYNO_H);
+  if (!looking) bitmap(logo_name, x - LOGO_NAME_W / 2, y + 71, LOGO_NAME_W, LOGO_NAME_H);
 }
 
 void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
@@ -774,14 +818,13 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
   into.fillScreen(BLACK);
   const Offer &offer = view.offer;
   if (offer.progress >= 0) return drawUpdate(offer.progress);
-  bool curved = view.style == Style::Curve, notice = offer.looking || offer.version[0];
+  bool curved = view.style == Style::Curve;
   // A run starts from a standstill only.
   bool waiting = offer.looking || view.meter->motion == Motion::Rolling;
   switch (view.page) {
     case Page::Ready:
-      curved ? readyCurve(*view.session, notice, waiting) : readyDial(*view.session, notice, waiting);
-      if (notice) drawNotice(offer);
-      return;
+      curved ? readyCurve(*view.session, waiting) : readyDial(*view.session, waiting);
+      return drawOver(view);
     case Page::Running:
       return curved ? runCurve(*view.meter, *view.session) : runDial(*view.meter, *view.session);
     case Page::Result:
@@ -796,8 +839,8 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
     case Page::Network:
       return drawNetwork(view.wifi);
     case Page::Idle:
-      drawIdle(view.idle, notice);
-      if (notice) drawNotice(offer);
-      return;
+    case Page::Start:
+      drawLogo(view.logo, offer.looking);
+      return drawOver(view);
   }
 }

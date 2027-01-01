@@ -90,11 +90,6 @@ void displayBegin(const Settings &settings) {
   displayApply(settings);
   band.setColorDepth(16);
   if (!band.createSprite(lcd.width(), BAND)) printf("display: no memory\r\n");
-  for (int top = 0; top < lcd.height(); top += BAND) {
-    band.fillScreen(0);
-    screensLogo(band, top, lcd.width(), lcd.height());
-    band.pushSprite(0, top);
-  }
 }
 
 const char *displayPanel() { return panel == PanelChoice::ILI9341 ? "ILI9341" : "ST7789"; }

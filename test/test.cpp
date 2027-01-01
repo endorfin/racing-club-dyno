@@ -32,6 +32,8 @@ static Speed lifted(double top, double tau, double off) {
 
 static Meter meter;
 
+static const Offer NO_OFFER = {"", false, -1}, OFFER = {"0.3.0", false, -1}, ASKS = {"0.3.0", false, -1, false, true};
+
 static void fresh(Drive &drive) {
   meterBegin(meter, drive.gauge);
   meterIdle(meter, 600000);
@@ -241,12 +243,12 @@ static void pages() {
   fresh(drive);
   auto edges = drive.edges(car(262, 3), 20);
   CHECK(!appFollow(app, meter, session, 0) && app.page == Page::Ready);
-  auto tap = [&](int x, int y, uint32_t now) { return appTap(app, meter, session, 320, 240, x, y, false, now); };
+  auto tap = [&](int x, int y, uint32_t now) { return appTap(app, meter, session, 320, 240, x, y, NO_OFFER, now); };
   CHECK(tap(10, 230, 1000) == Tile::None && app.page == Page::Menu);
   CHECK(tap(10, 100, 2000) == Tile::Settings && app.page == Page::Settings);
   CHECK(tap(10, 10, 2000) == Tile::Style && tap(160, 10, 2000) == Tile::Brightness);
   CHECK(tap(310, 10, 2000) == Tile::Turn && tap(160, 230, 2000) == Tile::None);
-  CHECK(appTap(app, meter, session, 320, 240, 160, 230, true, 2000) == Tile::Update && app.page == Page::Settings);
+  CHECK(appTap(app, meter, session, 320, 240, 160, 230, OFFER, 2000) == Tile::Update && app.page == Page::Settings);
   appFollow(app, meter, session, 23000);
   CHECK(app.page == Page::Ready);
   tap(10, 10, 30000);
@@ -259,8 +261,14 @@ static void pages() {
   appFollow(app, meter, session, 200000);
   CHECK(app.page == Page::Network);
   CHECK(tap(160, 200, 200000) == Tile::Close && app.page == Page::Ready);
-  CHECK(appTap(app, meter, session, 320, 240, 10, 230, true, 200000) == Tile::Update && app.page == Page::Ready);
-  CHECK(appTap(app, meter, session, 320, 240, 10, 200, true, 200000) == Tile::None && app.page == Page::Menu);
+  // The card lies over the start screen, so nothing but its buttons can be reached.
+  auto card = [&](int x, int y) { return appTap(app, meter, session, 320, 240, x, y, ASKS, 200000); };
+  CHECK(card(200, 153) == Tile::Update && card(90, 153) == Tile::Later && app.page == Page::Ready);
+  CHECK(card(300, 15) == Tile::None && card(160, 80) == Tile::None && card(10, 153) == Tile::None);
+  CHECK(app.page == Page::Ready);
+  CHECK(appTap(app, meter, session, 320, 240, 10, 200, OFFER, 200000) == Tile::None && app.page == Page::Menu);
+  CHECK(card(300, 15) == Tile::Close && app.page == Page::Ready);
+  tap(10, 100, 200000);
   // A run closes the menu and shows its result.
   bool finished = false, shown = false;
   for (auto &edge : edges) {
@@ -301,7 +309,7 @@ static void menus() {
   uint32_t now = 0;
   auto edges = drive.edges(car(262, 3), 20);
   auto follow = [&] { return appFollow(app, meter, session, now); };
-  auto tap = [&](int x, int y) { return appTap(app, meter, session, 320, 240, x, y, false, now); };
+  auto tap = [&](int x, int y) { return appTap(app, meter, session, 320, 240, x, y, NO_OFFER, now); };
   auto sign = [&] { return tap(300, 15); };
   size_t next = 0;
   auto goOn = [&](double share) {
@@ -388,6 +396,81 @@ static void menus() {
   CHECK(session.count == 0 && session.number == 0 && session.hasLast && sessionNext(session) == 1);
 }
 
+static void starting() {
+  static Session session;
+  session = {};
+  Drive drive;
+  fresh(drive);
+  const App start = {Page::Start, Page::Ready, 0, 1200};
+  App app = start;
+  // The logo runs through once, then a minute of the start screen follows.
+  appFollow(app, meter, session, 1200 + SWEEP_MS);
+  CHECK(app.page == Page::Start);
+  appFollow(app, meter, session, 1201 + SWEEP_MS);
+  CHECK(app.page == Page::Ready);
+  appFollow(app, meter, session, 61000 + SWEEP_MS);
+  CHECK(app.page == Page::Ready);
+  appFollow(app, meter, session, 61300 + SWEEP_MS);
+  CHECK(app.page == Page::Idle);
+  // A tap skips it and does nothing else. The meter is not at rest yet when the board starts, which does not end it.
+  app = start;
+  meterPause(meter);
+  appFollow(app, meter, session, 1300);
+  CHECK(app.page == Page::Start);
+  CHECK(appTap(app, meter, session, 320, 240, 300, 15, NO_OFFER, 2000) == Tile::None && app.page == Page::Ready);
+  // So does a run, and it counts.
+  app = start;
+  fresh(drive);
+  bool finished = false, shown = false;
+  for (auto &edge : drive.edges(car(262, 3), 20)) {
+    meterEdge(meter, edge.at, edge.level);
+    finished |= appFollow(app, meter, session, 1300);
+    shown |= app.page == Page::Running;
+  }
+  CHECK(shown && finished && app.page == Page::Result && session.number == 1);
+}
+
+// Whoever taps while the card comes up meant something else.
+static void covered() {
+  static Session session;
+  session = {};
+  Drive drive;
+  fresh(drive);
+  App app = {};
+  auto turn = [&](const Offer &offer, uint32_t now) {
+    appFollow(app, meter, session, now);
+    appWatchCard(app, offer, now);
+  };
+  auto install = [&](uint32_t now) { return appTap(app, meter, session, 320, 240, 200, 153, ASKS, now); };
+  // The search ends on the start screen.
+  turn(NO_OFFER, 10000);
+  turn(ASKS, 10100);
+  CHECK(install(10900) == Tile::None && app.page == Page::Ready);
+  CHECK(install(11100) == Tile::Update);
+  // The same on the idle screen: the tap wakes it up, the card is still there.
+  app = {Page::Idle, Page::Ready, 0, 20000};
+  turn(NO_OFFER, 30000);
+  turn(ASKS, 30100);
+  CHECK(install(30200) == Tile::None && app.page == Page::Ready);
+  turn(ASKS, 31100);
+  CHECK(install(31200) == Tile::Update);
+  // The settings are closed with two taps.
+  app.page = Page::Settings;
+  turn(ASKS, 40000);
+  CHECK(appTap(app, meter, session, 320, 240, 260, 160, ASKS, 40010) == Tile::Close && app.page == Page::Ready);
+  turn(ASKS, 40100);
+  CHECK(appTap(app, meter, session, 320, 240, 260, 160, ASKS, 40300) == Tile::None);
+  // A result gives way to the idle screen.
+  app = {Page::Result, Page::Result, 0, 50000};
+  turn(ASKS, 109900);
+  turn(ASKS, 110100);
+  CHECK(app.page == Page::Idle && install(110200) == Tile::None);
+  // From the start screen to the idle screen the card was there all the time.
+  turn(ASKS, 112000);
+  turn(ASKS, 171000);
+  CHECK(app.page == Page::Idle && install(171100) == Tile::Update);
+}
+
 static void idling() {
   static Session session;
   session = {};
@@ -395,8 +478,8 @@ static void idling() {
   Drive drive;
   fresh(drive);
   auto follow = [&](uint32_t now) { return appFollow(app, meter, session, now); };
-  auto tap = [&](int y, bool offered, uint32_t now) {
-    return appTap(app, meter, session, 320, 240, 160, y, offered, now);
+  auto tap = [&](int y, const Offer &offer, uint32_t now) {
+    return appTap(app, meter, session, 320, 240, 160, y, offer, now);
   };
   auto turn = [&](const Speed &speed, double seconds, uint32_t now) {
     bool finished = false;
@@ -412,13 +495,13 @@ static void idling() {
   follow(61000);
   CHECK(app.page == Page::Idle && app.touchedAt == 61000);
   // The first tap only brings the start screen back.
-  CHECK(tap(100, false, 70000) == Tile::None && app.page == Page::Ready);
+  CHECK(tap(100, NO_OFFER, 70000) == Tile::None && app.page == Page::Ready);
   follow(129000);
   CHECK(app.page == Page::Ready);
   follow(131000);
   CHECK(app.page == Page::Idle);
-  // The bar with the update is a button here as well.
-  CHECK(tap(230, true, 140000) == Tile::Update);
+  // The card with the update works here at once.
+  CHECK(tap(153, ASKS, 140000) == Tile::Update);
   follow(201000);
   CHECK(app.page == Page::Idle);
   // Putting the car onto the roller wakes it up for another minute.
@@ -436,8 +519,8 @@ static void idling() {
   CHECK(turn(car(262, 3), 20, 400000) && app.page == Page::Result && session.count == 1);
   follow(461000);
   CHECK(app.page == Page::Idle);
-  tap(100, false, 470000);
-  tap(100, false, 471000);
+  tap(100, NO_OFFER, 470000);
+  tap(100, NO_OFFER, 471000);
   CHECK(app.page == Page::Menu);
   follow(492000);
   CHECK(app.page == Page::Ready);
@@ -457,8 +540,8 @@ static void idling() {
   follow(761000);
   CHECK(app.page == Page::Idle);
   // The WLAN closes after its five minutes, no matter what the roller does, and the dial starts from zero.
-  for (int y : {100, 100, 200}) tap(y, false, 800000);
-  CHECK(app.page == Page::Settings && tap(200, false, 800000) == Tile::Network && app.page == Page::Network);
+  for (int y : {100, 100, 200}) tap(y, NO_OFFER, 800000);
+  CHECK(app.page == Page::Settings && tap(200, NO_OFFER, 800000) == Tile::Network && app.page == Page::Network);
   turn([](double t) { return t < 0.4 ? 15 : 0; }, 1, 1000000);
   CHECK(app.page == Page::Network);
   follow(1101000);
@@ -560,7 +643,7 @@ static Listener told(const Speed &speed, double seconds, size_t room, double fro
       liveResult(listener.live);
     }
     if (at > 2 && !taps.empty()) {
-      appTap(app, meter, session, 320, 240, taps[0].first, taps[0].second, false, now / 1000);
+      appTap(app, meter, session, 320, 240, taps[0].first, taps[0].second, NO_OFFER, now / 1000);
       taps.erase(taps.begin());
     }
     listener.listen(app, session);
@@ -705,25 +788,25 @@ static void network(const char *out, const Session &session) {
   const Wifi unknown = {"", "", "", "", ""};
   const Wifi online = {"Rennbahn", "192.168.178.57", "", "", ""};
   const Wifi guest = {"", "", "Pruefstand-365C", "40718263", "192.168.4.1", true};
-  const Offer none = {"", false, -1}, offer = {"0.3.0", false, -1}, missed = {"0.3.0", true, -1};
+  const Offer missed = {"0.3.0", true, -1, false, true};
   const Offer looking = {"", false, -1, true};
-  with("a-offer-curve", Page::Ready, Style::Curve, online, offer);
-  with("a-offer-dial", Page::Ready, Style::Dial, online, offer);
+  with("a-offer-curve", Page::Ready, Style::Curve, online, ASKS);
+  with("a-offer-dial", Page::Ready, Style::Dial, online, ASKS);
   with("a-offer-missed", Page::Ready, Style::Curve, online, missed);
   with("a-offer-progress", Page::Ready, Style::Curve, online, {"0.3.0", false, 42});
   with("a-looking-curve", Page::Ready, Style::Curve, online, looking);
   with("a-looking-dial", Page::Ready, Style::Dial, online, looking);
-  with("d-idle-offer", Page::Idle, Style::Curve, online, offer);
+  with("d-idle-offer", Page::Idle, Style::Curve, online, ASKS);
   with("d-idle-looking", Page::Idle, Style::Curve, online, looking);
-  with("b-settings-offer", Page::Settings, Style::Curve, online, offer);
-  with("b-settings-alone", Page::Settings, Style::Dial, alone, none);
-  with("b-settings-joining", Page::Settings, Style::Dial, joining, none);
-  with("b-settings-new", Page::Settings, Style::Dial, unknown, none);
-  with("c-wifi-alone", Page::Network, Style::Curve, alone, none);
-  with("c-wifi-guest", Page::Network, Style::Curve, guest, none);
-  with("c-wifi-joining", Page::Network, Style::Curve, joining, none);
-  with("c-wifi-lost", Page::Network, Style::Curve, lost, none);
-  with("c-wifi-online", Page::Network, Style::Curve, online, none);
+  with("b-settings-offer", Page::Settings, Style::Curve, online, OFFER);
+  with("b-settings-alone", Page::Settings, Style::Dial, alone, NO_OFFER);
+  with("b-settings-joining", Page::Settings, Style::Dial, joining, NO_OFFER);
+  with("b-settings-new", Page::Settings, Style::Dial, unknown, NO_OFFER);
+  with("c-wifi-alone", Page::Network, Style::Curve, alone, NO_OFFER);
+  with("c-wifi-guest", Page::Network, Style::Curve, guest, NO_OFFER);
+  with("c-wifi-joining", Page::Network, Style::Curve, joining, NO_OFFER);
+  with("c-wifi-lost", Page::Network, Style::Curve, lost, NO_OFFER);
+  with("c-wifi-online", Page::Network, Style::Curve, online, NO_OFFER);
 }
 
 static void screens(const char *out) {
@@ -780,7 +863,7 @@ static void screens(const char *out) {
     char name[20];
     snprintf(name, sizeof name, "d-idle-%d", seconds);
     View view = viewOf(Page::Idle, Sheet::Curve, Style::Curve, first);
-    view.idle = seconds * 1000;
+    view.logo = seconds * 1000;
     shoot(out, name, view);
   }
   network(out, first);
@@ -796,6 +879,8 @@ int main(int count, char **arguments) {
   measurement();
   pages();
   menus();
+  starting();
+  covered();
   idling();
   demonstration();
   live();

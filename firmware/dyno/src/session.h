@@ -15,6 +15,8 @@ struct Session {
 };
 
 void sessionAdd(Session &session, const Result &result);
+// Takes the last run back, which has to count.
+void sessionDiscard(Session &session);
 // Number of the next run, from 1 to TRIES.
 int sessionNext(const Session &session);
 // The middle of the runs that count and half the distance between the outer ones.

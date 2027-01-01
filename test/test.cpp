@@ -241,23 +241,26 @@ static void pages() {
   fresh(drive);
   auto edges = drive.edges(car(262, 3), 20);
   CHECK(!appFollow(app, meter, session, 0) && app.page == Page::Ready);
-  auto tap = [&](int x, int y, uint32_t now) { return appTap(app, session, 320, 240, x, y, false, now); };
+  auto tap = [&](int x, int y, uint32_t now) { return appTap(app, meter, session, 320, 240, x, y, false, now); };
   CHECK(tap(10, 230, 1000) == Tile::None && app.page == Page::Menu);
+  CHECK(tap(10, 100, 2000) == Tile::Settings && app.page == Page::Settings);
   CHECK(tap(10, 10, 2000) == Tile::Style && tap(160, 10, 2000) == Tile::Brightness);
   CHECK(tap(310, 10, 2000) == Tile::Turn && tap(160, 230, 2000) == Tile::None);
-  CHECK(appTap(app, session, 320, 240, 160, 230, true, 2000) == Tile::Update && app.page == Page::Menu);
+  CHECK(appTap(app, meter, session, 320, 240, 160, 230, true, 2000) == Tile::Update && app.page == Page::Settings);
   appFollow(app, meter, session, 23000);
   CHECK(app.page == Page::Ready);
   tap(10, 10, 30000);
+  tap(10, 100, 30000);
   CHECK(tap(310, 200, 30000) == Tile::Close && app.page == Page::Ready);
   // Setting up the WLAN with a phone takes longer than a look at the menu.
   tap(10, 10, 30000);
+  tap(10, 100, 30000);
   CHECK(tap(160, 200, 30000) == Tile::Network && app.page == Page::Network);
   appFollow(app, meter, session, 200000);
   CHECK(app.page == Page::Network);
-  CHECK(tap(160, 200, 200000) == Tile::None && app.page == Page::Ready);
-  CHECK(appTap(app, session, 320, 240, 10, 230, true, 200000) == Tile::Update && app.page == Page::Ready);
-  CHECK(appTap(app, session, 320, 240, 10, 200, true, 200000) == Tile::None && app.page == Page::Menu);
+  CHECK(tap(160, 200, 200000) == Tile::Close && app.page == Page::Ready);
+  CHECK(appTap(app, meter, session, 320, 240, 10, 230, true, 200000) == Tile::Update && app.page == Page::Ready);
+  CHECK(appTap(app, meter, session, 320, 240, 10, 200, true, 200000) == Tile::None && app.page == Page::Menu);
   // A run closes the menu and shows its result.
   bool finished = false, shown = false;
   for (auto &edge : edges) {
@@ -290,6 +293,101 @@ static void pages() {
   CHECK(app.page == Page::Idle);
 }
 
+static void menus() {
+  static Session session;
+  session = {};
+  App app = {};
+  Drive drive;
+  uint32_t now = 0;
+  auto edges = drive.edges(car(262, 3), 20);
+  auto follow = [&] { return appFollow(app, meter, session, now); };
+  auto tap = [&](int x, int y) { return appTap(app, meter, session, 320, 240, x, y, false, now); };
+  auto sign = [&] { return tap(300, 15); };
+  size_t next = 0;
+  auto goOn = [&](double share) {
+    bool finished = false;
+    for (; next < edges.size() * share; next++) {
+      meterEdge(meter, edges[next].at, edges[next].level);
+      finished |= follow();
+    }
+    return finished;
+  };
+  auto run = [&](double share) {
+    fresh(drive);
+    next = 0;
+    return goOn(share);
+  };
+  auto rest = [&] {
+    meterIdle(meter, 600000);
+    return follow();
+  };
+  // The sign opens the menu of the run, a tap beside it does nothing, and the run goes on behind it.
+  run(0.2);
+  CHECK(tap(100, 100) == Tile::None && app.page == Page::Running);
+  sign();
+  CHECK(app.page == Page::RunMenu && !follow() && app.page == Page::RunMenu && appRunning(app));
+  CHECK(tap(100, 200) == Tile::Close && app.page == Page::Running);
+  sign();
+  CHECK(sign() == Tile::Close && app.page == Page::Running);
+  sign();
+  now += 21000;
+  follow();
+  CHECK(app.page == Page::Running);
+  // Who taps twice, a bit too low, does not cancel it.
+  CHECK(tap(300, 40) == Tile::None && app.page == Page::Running);
+  // Cancelled, it leaves no result, and the next run needs a rest first.
+  sign();
+  CHECK(tap(100, 80) == Tile::Cancel && app.page == Page::Ready && !appRunning(app));
+  CHECK(!goOn(1) && app.page == Page::Ready);
+  CHECK(!rest() && !session.hasLast && session.count == 0);
+  // A run that ends shows its result, even if its menu is open.
+  run(0.2);
+  sign();
+  CHECK(goOn(1) && app.page == Page::Result && session.number == 1);
+  rest();
+  // From the result through the menu and the settings and back, with another style on the way.
+  sign();
+  CHECK(app.page == Page::Menu && tap(100, 60) == Tile::Style && app.page == Page::Menu);
+  CHECK(tap(100, 210) == Tile::Settings && app.page == Page::Settings);
+  CHECK(tap(310, 200) == Tile::Close && app.page == Page::Result);
+  sign();
+  CHECK(sign() == Tile::Close && app.page == Page::Result && app.turned == 0);
+  sign();
+  now += 21000;
+  follow();
+  CHECK(app.page == Page::Result);
+  // All three runs can be taken back, although only the last two curves are kept.
+  CHECK(run(1) && session.number == 2);
+  rest();
+  CHECK(run(1) && session.number == 3);
+  rest();
+  sign();
+  CHECK(tap(100, 110) == Tile::Discard && session.count == 2 && session.number == 2 && session.hasLast);
+  sign();
+  CHECK(tap(100, 110) == Tile::Discard && app.page == Page::Ready);
+  CHECK(session.count == 1 && session.number == 1 && sessionNext(session) == 2);
+  CHECK(!session.hasLast && !session.hasBefore);
+  sign();
+  CHECK(tap(100, 110) == Tile::Discard && session.count == 0 && !session.hasLast && sessionNext(session) == 1);
+  // Nothing is left to take back, so the settings move up.
+  sign();
+  CHECK(tap(100, 160) == Tile::None && tap(100, 110) == Tile::Settings);
+  tap(310, 200);
+  CHECK(app.page == Page::Ready);
+  // A run that does not count cannot be taken back, but all of them can be cleared.
+  CHECK(run(1));
+  rest();
+  Result early = session.last;
+  early.verdict = Verdict::Lifted;
+  sessionAdd(session, early);
+  sign();
+  CHECK(tap(100, 110) == Tile::Clear && app.page == Page::Ready && !session.hasLast && session.count == 0);
+  // The first of a new series gives its place back, the old series is over.
+  for (int i = 0; i < 4; i++) sessionAdd(session, meter.result);
+  sessionDiscard(session);
+  CHECK(session.count == 0 && session.number == 0 && session.hasLast && sessionNext(session) == 1);
+}
+
 static void idling() {
   static Session session;
   session = {};
@@ -297,7 +395,9 @@ static void idling() {
   Drive drive;
   fresh(drive);
   auto follow = [&](uint32_t now) { return appFollow(app, meter, session, now); };
-  auto tap = [&](int y, bool offered, uint32_t now) { return appTap(app, session, 320, 240, 160, y, offered, now); };
+  auto tap = [&](int y, bool offered, uint32_t now) {
+    return appTap(app, meter, session, 320, 240, 160, y, offered, now);
+  };
   auto turn = [&](const Speed &speed, double seconds, uint32_t now) {
     bool finished = false;
     for (auto &edge : drive.edges(speed, seconds)) {
@@ -357,9 +457,8 @@ static void idling() {
   follow(761000);
   CHECK(app.page == Page::Idle);
   // The WLAN closes after its five minutes, no matter what the roller does, and the dial starts from zero.
-  tap(100, false, 800000);
-  tap(100, false, 800000);
-  CHECK(tap(200, false, 800000) == Tile::Network && app.page == Page::Network);
+  for (int y : {100, 100, 200}) tap(y, false, 800000);
+  CHECK(app.page == Page::Settings && tap(200, false, 800000) == Tile::Network && app.page == Page::Network);
   turn([](double t) { return t < 0.4 ? 15 : 0; }, 1, 1000000);
   CHECK(app.page == Page::Network);
   follow(1101000);
@@ -433,8 +532,9 @@ struct Gap {
 };
 
 // Drives once and lets the Racing Club listen, from the start or only after some seconds. In the gap it is not there.
+// The taps come two seconds into the run, one per turn of the loop.
 static Listener told(const Speed &speed, double seconds, size_t room, double from, Session &session,
-                     Gap gap = {1000, 0}) {
+                     Gap gap = {1000, 0}, std::vector<std::pair<int, int>> taps = {}) {
   Listener listener;
   listener.room = room;
   App app = {};
@@ -458,6 +558,10 @@ static Listener told(const Speed &speed, double seconds, size_t room, double fro
     if (appFollow(app, meter, session, now / 1000)) {
       CHECK(!listener.live.on || listener.curve.size() > 0);
       liveResult(listener.live);
+    }
+    if (at > 2 && !taps.empty()) {
+      appTap(app, meter, session, 320, 240, taps[0].first, taps[0].second, false, now / 1000);
+      taps.erase(taps.begin());
     }
     listener.listen(app, session);
   }
@@ -510,6 +614,18 @@ static void live() {
   Listener early = told(lifted(262, 6.35, 5), 12, 244, -0.1, session);
   CHECK(early.heard == "ready run lifted rolling ready" && early.names("0-100") && !early.names("0-150"));
   CHECK(complete(early, session.last));
+  // The menu of the run does not disturb the curve, and a cancelled run has no result.
+  Listener looked = told(car(262, 3), 20, 244, -0.1, session, {1000, 0}, {{300, 15}});
+  CHECK(looked.heard == "ready run counts rolling ready" && complete(looked, session.last));
+  Listener cancelled = told(car(262, 3), 20, 244, -0.1, session, {1000, 0}, {{300, 15}, {100, 80}});
+  CHECK(cancelled.heard == "ready run rolling ready" && cancelled.result.empty());
+  // Taken back before it was told, or cancelled while the connection was gone, nothing of it follows.
+  Live taken = {true, Told::Run, 0, true, false}, gone = {false, Told::Run};
+  liveForget(taken);
+  CHECK(liveNext(taken, meter, {}, session, text, 244) && std::string(text) == "MSG_STATE:ready");
+  liveForget(gone);
+  liveResult(gone);
+  CHECK(!gone.finished);
 }
 
 struct Part {
@@ -599,10 +715,10 @@ static void network(const char *out, const Session &session) {
   with("a-looking-dial", Page::Ready, Style::Dial, online, looking);
   with("d-idle-offer", Page::Idle, Style::Curve, online, offer);
   with("d-idle-looking", Page::Idle, Style::Curve, online, looking);
-  with("b-menu-offer", Page::Menu, Style::Curve, online, offer);
-  with("b-menu-alone", Page::Menu, Style::Dial, alone, none);
-  with("b-menu-joining", Page::Menu, Style::Dial, joining, none);
-  with("b-menu-new", Page::Menu, Style::Dial, unknown, none);
+  with("b-settings-offer", Page::Settings, Style::Curve, online, offer);
+  with("b-settings-alone", Page::Settings, Style::Dial, alone, none);
+  with("b-settings-joining", Page::Settings, Style::Dial, joining, none);
+  with("b-settings-new", Page::Settings, Style::Dial, unknown, none);
   with("c-wifi-alone", Page::Network, Style::Curve, alone, none);
   with("c-wifi-guest", Page::Network, Style::Curve, guest, none);
   with("c-wifi-joining", Page::Network, Style::Curve, joining, none);
@@ -652,7 +768,14 @@ static void screens(const char *out) {
   shoot(out, "8-early-b", viewOf(Page::Result, Sheet::Table, Style::Curve, early));
   shoot(out, "8-middle", viewOf(Page::Result, Sheet::Middle, Style::Curve, third));
   shoot(out, "8-quick", viewOf(Page::Result, Sheet::Curve, Style::Curve, quick));
-  both("9-menu", Page::Menu, Sheet::Curve, none);
+  both("9-settings", Page::Settings, Sheet::Curve, none);
+  both("e-menu", Page::Menu, Sheet::Curve, second);
+  shoot(out, "e-menu-first", viewOf(Page::Menu, Sheet::Curve, Style::Curve, none));
+  shoot(out, "e-menu-early", viewOf(Page::Menu, Sheet::Curve, Style::Curve, early));
+  meterPause(meter);
+  both("e-rolling", Page::Ready, Sheet::Curve, first);
+  meterIdle(meter, 600000);
+  shoot(out, "e-menu-run", viewOf(Page::RunMenu, Sheet::Curve, Style::Curve, first));
   for (int seconds : {0, 2, 5}) {
     char name[20];
     snprintf(name, sizeof name, "d-idle-%d", seconds);
@@ -672,6 +795,7 @@ int main(int count, char **arguments) {
   noRun();
   measurement();
   pages();
+  menus();
   idling();
   demonstration();
   live();

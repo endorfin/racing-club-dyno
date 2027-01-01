@@ -8,7 +8,7 @@ static const char *const NAMES[] = {"", "ready", "rolling", "run"};
 static const char *const SPRINTS[TARGETS] = {"0-100", "0-150", "0-200"};
 
 static Told stateOf(const Meter &meter, const App &app) {
-  if (app.page == Page::Running) return Told::Run;
+  if (appRunning(app)) return Told::Run;
   return meter.motion == Motion::Rolling ? Told::Rolling : Told::Ready;
 }
 
@@ -50,7 +50,7 @@ static void head(const Result &result, char *text, size_t room) {
 }
 
 void liveStart(Live &live, const App &app) {
-  bool missed = live.finished && !live.headed && app.page == Page::Result;
+  bool missed = live.finished && !live.headed && app.home == Page::Result && !appRunning(app);
   live = {};
   live.on = true;
   live.finished = missed;
@@ -62,6 +62,11 @@ void liveResult(Live &live) {
   live.finished = live.on || live.told == Told::Run;
   live.headed = false;
   if (!live.on) live.told = Told::Nothing;
+}
+
+void liveForget(Live &live) {
+  live.finished = false;
+  live.told = Told::Nothing;
 }
 
 bool liveNext(Live &live, const Meter &meter, const App &app, const Session &session, char *text, size_t room) {

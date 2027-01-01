@@ -21,6 +21,8 @@ void liveStart(Live &live, const App &app);
 void liveLost(Live &live);
 // The run is over: its result and the whole curve come next.
 void liveResult(Live &live);
+// The run that is going on or has just ended does not count any more.
+void liveForget(Live &live);
 // The next message with at most `room` characters, false if there is nothing to tell. `live` moves on with it; whoever
 // could not send it goes on from the one before.
 bool liveNext(Live &live, const Meter &meter, const App &app, const Session &session, char *text, size_t room);

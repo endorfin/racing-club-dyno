@@ -14,6 +14,14 @@ void sessionAdd(Session &session, const Result &result) {
   session.number = ++session.count;
 }
 
+void sessionDiscard(Session &session) {
+  session.count--;
+  session.last = session.before;
+  session.hasLast = session.hasBefore;
+  session.hasBefore = false;
+  session.number = session.hasLast && session.last.verdict != Verdict::Counts ? 0 : session.count;
+}
+
 int sessionNext(const Session &session) { return session.count % TRIES + 1; }
 
 template <typename Pick>

@@ -97,6 +97,11 @@ static void change(Tile tile) {
     case Tile::Update:
       updateInstall();
       return;
+    case Tile::Cancel:
+    case Tile::Discard:
+    case Tile::Clear:
+      liveForget(live);
+      return;
     default:
       return;
   }
@@ -105,7 +110,7 @@ static void change(Tile tile) {
 
 static void tap(int x, int y) {
   if (updateBusy()) return;
-  change(appTap(app, session, displayWidth(), displayHeight(), x, y, updateOffer()[0], millis()));
+  change(appTap(app, meter, session, displayWidth(), displayHeight(), x, y, updateOffer()[0], millis()));
 }
 
 static void followTouch() {

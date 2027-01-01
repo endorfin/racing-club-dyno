@@ -66,7 +66,7 @@ Wer in den ersten 10 Sekunden loslässt, sieht „Zu früh vom Gas“; dieser Ve
 
 Die Rolle muss frei laufen: Schubs sie ohne Auto mit dem Finger an, sie sollte noch mehrere Umdrehungen weiterdrehen. Steht sie sofort wieder, bremst sie das Auto, und die Spitze liegt unter der in der App.
 
-Ein Tipp auf das Ergebnis wechselt zwischen Kurve, Tabelle und Median. Im Startbildschirm öffnet ein Tipp das Menü mit Darstellung (Kurve oder Tacho), Helligkeit, Ausrichtung und WLAN.
+Ein Tipp auf das Ergebnis wechselt zwischen Kurve, Tabelle und Median. Der Knopf oben rechts öffnet das Menü: Dort schaltest du zwischen Kurve und Tacho um, verwirfst den letzten Versuch oder beginnst eine neue Messreihe. Unter „Einstellungen“ stehen Helligkeit, Ausrichtung und WLAN. Während eines Versuchs kannst du ihn im Menü abbrechen, er zählt dann nicht.
 
 Passiert eine Minute lang nichts, erscheint das Logo. Ein Tipp oder eine Drehung der Rolle holt den Startbildschirm zurück, du kannst auch direkt Vollgas geben.
 
@@ -78,8 +78,8 @@ In der Garage öffnest du beim Auto das Menü und darin „Leistungsprüfstand�
 
 Messen geht ohne WLAN. Es ist für die Seite des Prüfstands und für Updates da.
 
-1. Im Menü auf „WLAN einrichten“ tippen, den Code mit dem Handy scannen und verbinden. Manche Handys öffnen die Seite des Prüfstands dann von selbst, beim iPhone öffnest du Safari.
-2. Dort das eigene WLAN eintragen. Der Prüfstand startet neu und zeigt seine neue Adresse, wieder mit einem Code. Später stehen beide im Menü.
+1. Im Menü unter „Einstellungen“ auf „WLAN einrichten“ tippen, den Code mit dem Handy scannen und verbinden. Manche Handys öffnen die Seite des Prüfstands dann von selbst, beim iPhone öffnest du Safari.
+2. Dort das eigene WLAN eintragen. Der Prüfstand startet neu und zeigt seine neue Adresse, wieder mit einem Code. Später stehen beide in den Einstellungen.
 
 Auf der Seite stellst du auch Durchmesser und Schlitze deiner Rolle ein. Zeigt der Prüfstand eine andere Spitze als die Carrera-App, gleichst du ihn dort ab:
 

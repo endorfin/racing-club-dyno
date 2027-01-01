@@ -60,7 +60,10 @@ constexpr uint32_t WHITE = 0xFFFFFF, BLACK = 0, INK = 0x171717, TEXT = 0xE5E5E5,
 constexpr auto LEFT = lgfx::middle_left, CENTER = lgfx::middle_center, RIGHT = lgfx::middle_right;
 
 #define TILE_GAP 6
-#define MENU_FOOT 24
+#define MENU_TOP 37
+#define MENU_GAP 4
+#define MENU_ROWS 4
+#define SETTINGS_FOOT 24
 #define NOTICE 26
 #define FIGURES_TOP 188
 #define FIGURES_HEIGHT 46
@@ -119,11 +122,35 @@ static void line(float x0, float y0, float x1, float y1, float thick, uint32_t c
   if (visible(low, high - low + 1)) band->drawWideLine(x0, y0 - top, x1, y1 - top, thick, color);
 }
 
-static void header(const char *title, const char *info, uint32_t color = WHITE) {
-  if (!visible(0, 30)) return;
+static void closeIcon(int x, int y, int r, float thick, uint32_t color) {
+  line(x - r, y - r, x + r, y + r, thick, color);
+  line(x + r, y - r, x - r, y + r, thick, color);
+}
+
+bool menuTapped(int width, int x, int y) { return x >= width - 2 * MENU_TOP && y < MENU_TOP; }
+
+static void besideMenu(const char *info, uint32_t color) {
+  text(info18, info, width - 42, 15, color, RIGHT);
+}
+
+static void menuSign() {
+  for (int y : {8, 14, 20}) box(width - 28, y, 20, 3, WHITE);
+}
+
+static void headline(const char *title) {
   box(0, 29, width, 1, WHITE);
   text(title18, title, 8, 15, WHITE);
-  text(info18, info, width - 8, 15, color, RIGHT);
+}
+
+static void header(const char *title, const char *info, uint32_t color = WHITE) {
+  headline(title);
+  besideMenu(info, color);
+  menuSign();
+}
+
+static void closable(const char *title) {
+  headline(title);
+  closeIcon(width - 17, 14, 6, 1.8f, WHITE);
 }
 
 static const char *number(char *into, size_t size, float value, int places) {
@@ -228,13 +255,14 @@ static bool better(float value, float before) { return !isnan(value) && !isnan(b
 // Whoever lifts too early has not found out how fast the car can go.
 static const char *topLabel(const Result &result) { return result.verdict == Verdict::Counts ? "Spitze" : "Erreicht"; }
 
-static void readyCurve(const Session &session, bool notice, bool looking) {
+static void readyCurve(const Session &session, bool notice, bool waiting) {
   const Result &last = session.last;
   bool any = session.hasLast;
   char attempt[16];
   tryOf(attempt, sizeof attempt, sessionNext(session));
-  text(name20, looking ? "Gleich bereit" : "Bereit", 8, 16, looking ? MUTED : WHITE);
-  text(info18, attempt, width - 8, 16, WHITE, RIGHT);
+  text(name20, waiting ? "Gleich bereit" : "Bereit", 8, 15, waiting ? MUTED : WHITE);
+  besideMenu(attempt, WHITE);
+  menuSign();
   Chart chart = chartOf(38, notice ? 162 : 194, any ? secondsOf(last) : RUN_SECONDS, any ? last.figures.top : 240);
   grid(chart);
   gridNumbers(chart, -9);
@@ -242,7 +270,7 @@ static void readyCurve(const Session &session, bool notice, bool looking) {
     text(label13, "Letzter Versuch", 8, 40, MUTED);
     curve(chart, last, GHOST, 1);
   }
-  if (!looking) text(label22, "Gib Vollgas", width * 2 / 3, chart.y + chart.h - 27, WHITE, CENTER);
+  if (!waiting) text(label22, "Gib Vollgas", width * 2 / 3, chart.y + chart.h - 27, WHITE, CENTER);
 }
 
 static void runCurve(const Meter &meter, const Session &session) {
@@ -251,6 +279,7 @@ static void runCurve(const Meter &meter, const Session &session) {
   Chart chart = chartOf(38, 194, fmaxf(seconds, before), fmaxf(now.figures.top, session.hasLast ? last.figures.top : 240));
   grid(chart);
   gridNumbers(chart, -9);
+  menuSign();
   area(chart, now);
   if (session.hasLast) curve(chart, last, GHOST, 1);
   curve(chart, now, WHITE, 1.6f);
@@ -405,7 +434,7 @@ static void dial(float speed, float marker, float most) {
 }
 
 static void beside(int i, const char *label, const char *value, bool reached) {
-  int y = 32 + i * 50;
+  int y = 44 + i * 46;
   text(label13, label, width - 8, y, MUTED, RIGHT);
   text(value20, value, width - 8, y + 21, reached ? WHITE : GHOST, RIGHT);
 }
@@ -415,11 +444,12 @@ static void beside(int i, const char *label, float value, int places) {
   beside(i, label, number(content, sizeof content, value, places), !isnan(value));
 }
 
-static void readyDial(const Session &session, bool notice, bool looking) {
+static void readyDial(const Session &session, bool notice, bool waiting) {
   float last = session.hasLast ? session.last.figures.top : 0;
-  text(label15, looking ? "Gleich bereit" : "Bereit", 8, 14, looking ? MUTED : WHITE);
+  text(label15, waiting ? "Gleich bereit" : "Bereit", 8, 14, waiting ? MUTED : WHITE);
+  menuSign();
   dial(0, last, dialMax(last));
-  if (!notice) text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
+  if (!notice && !waiting) text(label15, "Gib Vollgas", 112, 214, WHITE, CENTER);
   char attempt[8];
   snprintf(attempt, sizeof attempt, "%d/%d", sessionNext(session), TRIES);
   beside(0, "Versuch", attempt, true);
@@ -433,6 +463,7 @@ static void runDial(const Meter &meter, const Session &session) {
   char attempt[16], seconds[12], whole[16];
   tryOf(attempt, sizeof attempt, sessionNext(session));
   text(label15, attempt, 8, 14, WHITE);
+  menuSign();
   dial(meter.speed, last, dialMax(fmaxf(last, meter.result.figures.top)));
   snprintf(whole, sizeof whole, "%s s", number(seconds, sizeof seconds, meterSeconds(meter), 1));
   text(value20, whole, 112, 214, WHITE, CENTER);
@@ -467,13 +498,124 @@ static void drawUpdate(int progress) {
 
 // The menu
 
-static int tileWidth(int all) { return (all - 4 * TILE_GAP) / 3; }
-static int tileHeight(int all) { return (all - MENU_FOOT - 3 * TILE_GAP) / 2; }
+struct Menu {
+  Tile rows[MENU_ROWS];
+  int count;
+  int height;
+};
 
-Tile menuTile(int width, int height, int x, int y) {
-  if (y >= height - MENU_FOOT) return Tile::Update;
+static int rowHeight(int all, int rows) { return (all - MENU_TOP - TILE_GAP - (rows - 1) * MENU_GAP) / rows; }
+
+static Menu menuOf(const Session &session, bool running, int height) {
+  if (running) return {{Tile::Cancel, Tile::Close}, 2, rowHeight(height, 2)};
+  Menu menu = {{Tile::Style}, 1, rowHeight(height, MENU_ROWS)};
+  if (session.number) menu.rows[menu.count++] = Tile::Discard;
+  if (session.count) menu.rows[menu.count++] = Tile::Clear;
+  menu.rows[menu.count++] = Tile::Settings;
+  return menu;
+}
+
+Tile menuTile(const Session &session, bool running, int width, int height, int x, int y) {
+  if (y < MENU_TOP) return menuTapped(width, x, y) ? Tile::Close : Tile::None;
+  Menu menu = menuOf(session, running, height);
+  int row = (y - MENU_TOP) / (menu.height + MENU_GAP);
+  return row < menu.count ? menu.rows[row] : Tile::None;
+}
+
+static void curveIcon(int x, int y, int r, int thick) {
+  box(x - r, y - r + 2, thick, 2 * r - 2, WHITE);
+  box(x - r, y + r - thick, 2 * r, thick, WHITE);
+  band->fillArc(x + r - 2, y + r / 2 - top, r * 1.45f, r * 1.45f - thick - 1, 180, 270, WHITE);
+}
+
+static void dialIcon(int x, int y, int r, int thick) {
+  band->fillArc(x, y + 3 - top, r, r - thick - 1, 150, 390, WHITE);
+  line(x, y + 4, x + r * 0.37f, y - r * 0.21f, thick * 0.6f, WHITE);
+}
+
+static void discardIcon(int x, int y) {
+  box(x - 9, y - 8, 18, 2, WHITE);
+  box(x - 3, y - 11, 6, 3, WHITE);
+  box(x - 7, y + 9, 14, 2, WHITE);
+  for (int side : {-7, 5}) box(x + side, y - 4, 2, 14, WHITE);
+  for (int side : {-2, 1}) box(x + side, y - 3, 1, 10, WHITE);
+}
+
+static void clearIcon(int x, int y) {
+  box(x - 9, y - 1, 19, 3, WHITE);
+  box(x - 1, y - 9, 3, 19, WHITE);
+}
+
+static void settingsIcon(int x, int y) {
+  int knobs[] = {4, -5, 2};
+  for (int i = 0; i < 3; i++) {
+    int middle = y - 8 + i * 8;
+    box(x - 11, middle, 23, 2, WHITE);
+    band->fillSmoothCircle(x + knobs[i], middle - top, 4, TILE);
+    band->fillSmoothCircle(x + knobs[i], middle - top, 3, WHITE);
+  }
+}
+
+static void menuRow(Tile tile, const View &view, int y) {
+  const int x = 32;
+  const char *label = "";
+  char value[8] = "";
+  bool curved = view.style == Style::Curve;
+  switch (tile) {
+    case Tile::Style:
+      label = "Darstellung";
+      snprintf(value, sizeof value, curved ? "Kurve" : "Tacho");
+      curved ? curveIcon(x, y, 11, 2) : dialIcon(x, y, 12, 2);
+      break;
+    case Tile::Discard:
+      label = "Versuch verwerfen";
+      snprintf(value, sizeof value, "%d/%d", view.session->number, TRIES);
+      discardIcon(x, y);
+      break;
+    case Tile::Clear:
+      label = "Neue Messreihe";
+      clearIcon(x, y);
+      break;
+    case Tile::Settings:
+      label = "Einstellungen";
+      settingsIcon(x, y);
+      break;
+    case Tile::Cancel:
+      label = "Messung abbrechen";
+      closeIcon(x, y, 8, 2, RED);
+      break;
+    case Tile::Close:
+      label = "Weiter messen";
+      band->fillTriangle(x - 6, y - 9 - top, x - 6, y + 9 - top, x + 9, y - top, WHITE);
+      break;
+    default:
+      break;
+  }
+  text(name20, label, 60, y, WHITE);
+  text(label15, value, width - 18, y, MUTED, RIGHT);
+}
+
+static void drawMenu(const View &view) {
+  bool running = view.page == Page::RunMenu;
+  closable(running ? "MESSUNG LÄUFT" : "MENÜ");
+  Menu menu = menuOf(*view.session, running, height);
+  for (int i = 0; i < menu.count; i++) {
+    int y = MENU_TOP + i * (menu.height + MENU_GAP);
+    if (!visible(y, menu.height)) continue;
+    band->fillRoundRect(TILE_GAP, y - top, width - 2 * TILE_GAP, menu.height, 6, TILE);
+    menuRow(menu.rows[i], view, y + menu.height / 2);
+  }
+}
+
+// The settings
+
+static int tileWidth(int all) { return (all - 4 * TILE_GAP) / 3; }
+static int tileHeight(int all) { return (all - SETTINGS_FOOT - 3 * TILE_GAP) / 2; }
+
+Tile settingsTile(int width, int height, int x, int y) {
+  if (y >= height - SETTINGS_FOOT) return Tile::Update;
   int column = x * 3 / width;
-  if (y >= (height - MENU_FOOT) / 2) return column == 2 ? Tile::Close : Tile::Network;
+  if (y >= (height - SETTINGS_FOOT) / 2) return column == 2 ? Tile::Close : Tile::Network;
   return column == 0 ? Tile::Style : column == 1 ? Tile::Brightness : Tile::Turn;
 }
 
@@ -483,28 +625,12 @@ static void turnIcon(int x, int y) {
   band->fillTriangle(x + 2, y - 19, x + 18, y - 17, x + 12, y - 3, WHITE);
 }
 
-static void closeIcon(int x, int y, int r, float thick, uint32_t color) {
-  line(x - r, y - r, x + r, y + r, thick, color);
-  line(x + r, y - r, x - r, y + r, thick, color);
-}
-
-static void curveIcon(int x, int y) {
-  box(x - 18, y - 16, 3, 34, WHITE);
-  box(x - 18, y + 15, 36, 3, WHITE);
-  band->fillArc(x + 16, y + 9 - top, 26, 22, 180, 270, WHITE);
-}
-
-static void dialIcon(int x, int y) {
-  band->fillArc(x, y + 3 - top, 19, 15, 150, 390, WHITE);
-  line(x, y + 4, x + 7, y - 4, 1.8f, WHITE);
-}
-
 static void wifiIcon(int x, int y, uint32_t color) {
   for (int r : {9, 17, 25}) band->fillArc(x, y + 12 - top, r, r - 4, 225, 315, color);
   band->fillSmoothCircle(x, y + 11 - top, 2, color);
 }
 
-static void drawMenu(const View &view) {
+static void drawSettings(const View &view) {
   int w = tileWidth(width), h = tileHeight(height), wide = 2 * w + TILE_GAP;
   char brightness[8];
   snprintf(brightness, sizeof brightness, "%d %%", view.brightness);
@@ -515,7 +641,7 @@ static void drawMenu(const View &view) {
       int x = TILE_GAP + i * (w + TILE_GAP), middle = x + w / 2;
       band->fillRoundRect(x, TILE_GAP - top, w, h, 6, TILE);
       text(label13, labels[i], middle, TILE_GAP + h - 18, MUTED, CENTER);
-      if (i == 0) view.style == Style::Curve ? curveIcon(middle, sign) : dialIcon(middle, sign);
+      if (i == 0) view.style == Style::Curve ? curveIcon(middle, sign, 18, 3) : dialIcon(middle, sign, 19, 3);
       if (i == 1) text(label22, brightness, middle, sign, WHITE, CENTER);
       if (i == 2) turnIcon(middle, sign);
     }
@@ -532,7 +658,7 @@ static void drawMenu(const View &view) {
     closeIcon(right, sign, 11, 2.5f, INK);
     text(label13, "Fertig", right, label, INK, CENTER);
   }
-  int foot = height - MENU_FOOT / 2 - 1;
+  int foot = height - SETTINGS_FOOT / 2 - 1;
   if (view.offer.version[0]) offerText(view.offer, foot, YELLOW);
   else text(label15, view.version, width / 2, foot, MUTED, CENTER);
 }
@@ -579,8 +705,7 @@ static void drawGuest(const Wifi &wifi) {
 
 static void drawNetwork(const Wifi &wifi) {
   bool online = isOnline(wifi), open = isSetupOpen(wifi);
-  header(open ? "WLAN EINRICHTEN" : "WLAN", "");
-  closeIcon(width - 17, 14, 6, 1.8f, WHITE);
+  closable(open ? "WLAN EINRICHTEN" : "WLAN");
   if (open && wifi.guest) return drawGuest(wifi);
   if (!online && !open) {
     text(label15, "Verbinde mit", width / 2, 118, MUTED, CENTER);
@@ -650,9 +775,11 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
   const Offer &offer = view.offer;
   if (offer.progress >= 0) return drawUpdate(offer.progress);
   bool curved = view.style == Style::Curve, notice = offer.looking || offer.version[0];
+  // A run starts from a standstill only.
+  bool waiting = offer.looking || view.meter->motion == Motion::Rolling;
   switch (view.page) {
     case Page::Ready:
-      curved ? readyCurve(*view.session, notice, offer.looking) : readyDial(*view.session, notice, offer.looking);
+      curved ? readyCurve(*view.session, notice, waiting) : readyDial(*view.session, notice, waiting);
       if (notice) drawNotice(offer);
       return;
     case Page::Running:
@@ -662,7 +789,10 @@ void screensDraw(lgfx::LGFX_Sprite &into, int from, const View &view) {
       if (view.sheet == Sheet::Table) return resultTable(*view.session);
       return resultMiddle(*view.session);
     case Page::Menu:
+    case Page::RunMenu:
       return drawMenu(view);
+    case Page::Settings:
+      return drawSettings(view);
     case Page::Network:
       return drawNetwork(view.wifi);
     case Page::Idle:

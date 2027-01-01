@@ -46,6 +46,10 @@ void screensBegin();
 // Draws the part of the screen that starts at `top` into the band.
 void screensDraw(lgfx::LGFX_Sprite &band, int top, const View &view);
 void screensLogo(lgfx::LGFX_Sprite &band, int top, int width, int height);
-// The tile of the menu at this place.
-Tile menuTile(int width, int height, int x, int y);
+// The sign for the menu is at this place, and so is the cross that closes it.
+bool menuTapped(int width, int x, int y);
+// The row of the menu at this place.
+Tile menuTile(const Session &session, bool running, int width, int height, int x, int y);
+// The tile of the settings at this place.
+Tile settingsTile(int width, int height, int x, int y);
 bool offerTapped(int height, int y);

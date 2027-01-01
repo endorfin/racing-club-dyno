@@ -16,7 +16,7 @@ const char *updateOffer();
 // Whether the display should ask for it: not after updatePostpone(), until the next search has found it again.
 bool updateAsks();
 void updatePostpone();
-// The last attempt to install it since the start did not work.
+// The last attempt to install it did not work, or the board went back to the old version.
 bool updateMissed();
 int updateProgress();
 void updateDescribe(JsonObject status);

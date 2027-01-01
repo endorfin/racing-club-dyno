@@ -91,7 +91,7 @@ Der Prüfstand rechnet daraus den Durchmesser neu aus. Der Pfeil im Feld „Durc
 
 Bleibt der Bildschirm weiß, ist das Bild gespiegelt oder sind die Farben falsch, hilft „Bild stimmt nicht?“. Das WLAN trägst du dann über die Flash-Seite ein.
 
-Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Das dauert ein paar Sekunden; solange unten „Sucht nach Updates“ steht, misst er nicht. Gibt es eine neue Version, fragt er auf dem Display, ob er sie installieren soll. Das dauert etwa eine Minute, auch dabei misst er nicht. „Später“ blendet die Frage bis zur nächsten Suche aus; installieren kannst du trotzdem jederzeit in den Einstellungen.
+Kurz nach dem Start und danach täglich sucht der Prüfstand nach einer neuen Version. Das dauert ein paar Sekunden; solange unten „Sucht nach Updates“ steht, misst er nicht. Gibt es eine neue Version, fragt er auf dem Display, ob er sie installieren soll. Das dauert etwa eine Minute, auch dabei misst er nicht. „Später“ blendet die Frage bis zur nächsten Suche aus; installieren kannst du trotzdem jederzeit in den Einstellungen. Startet die neue Version nicht oder kommt sie nicht ins WLAN, kehrt der Prüfstand zur alten zurück und bietet an, es nochmal zu versuchen.
 
 ## So wird gemessen
 

@@ -314,10 +314,10 @@ void updateInstall() {
 }
 
 bool updateLooking() { return looking; }
-const char *updateOffer() { return !looking && (state == IDLE || updateMissed()) ? available : ""; }
+const char *updateOffer() { return updateNeedsMemory() ? "" : available; }
 bool updateAsks() { return updateOffer()[0] && !postponed; }
 void updatePostpone() { postponed = true; }
-bool updateMissed() { return state == FAILED && strcmp(available, abandoned) != 0; }
+bool updateMissed() { return state == FAILED; }
 int updateProgress() { return progress; }
 bool updateBusy() { return state == LOADING || state == RESTARTING; }
 bool updateNeedsMemory() { return looking || updateBusy(); }
